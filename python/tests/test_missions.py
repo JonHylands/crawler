@@ -39,6 +39,23 @@ def test_other_missions(mission, world, cat):
     assert sim.urc.problems == []
 
 
+@pytest.mark.parametrize('seed', [1, 2, 5])
+def test_round_the_end_of_a_long_wall(seed):
+    # The far-avoid reflex remembers the wall until it has driven past it: a slow turn round the
+    # end of it must not swing the nose into the wall it can no longer see.
+    sim, controller = run('Wall run', 'wall', 'Courses', seconds=300, seed=seed)
+    assert controller.finished_result is not None and controller.finished_result.ok, controller.finished_result
+    assert sim.physics.bumps == 0
+
+
+@pytest.mark.parametrize('seed', [3, 5])
+def test_out_and_back_past_the_shed_without_a_bump(seed):
+    # Holding its heading beside the shed must not drive it into the tree straight ahead.
+    sim, controller = run('Out and back', 'yard', 'Normal', seconds=300, seed=seed)
+    assert controller.finished_result is not None and controller.finished_result.ok
+    assert sim.physics.bumps == 0
+
+
 def test_drive_test_distance():
     sim, controller = run('Drive 5 m', 'open', 'Tests', seconds=60)
     start = sim.world['start']

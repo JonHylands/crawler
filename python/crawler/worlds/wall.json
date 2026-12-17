@@ -1,0 +1,11 @@
+{
+  "name": "wall",
+  "_comment": "One long wall (a hedge or fence) between the start and the waypoint, open only at the north end: the robot has to follow it the whole way while its target pulls it toward the wall.",
+  "start": [0, 0, 0],
+  "cones": [],
+  "trees": [],
+  "walls": [[1.2, -4.0, 1.2, 22.0]],
+  "rough": [],
+  "decoys": [],
+  "gps": {"bias": [0.3, -0.2], "noise": 0.8}
+}

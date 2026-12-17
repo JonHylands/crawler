@@ -212,3 +212,64 @@ def test_determinism():
         engine = GoalEngine(mission, profile())
         return [(o.intent.to_dict(), o.events) for o in run(engine, [0.0, 0.5, 1.0, 1.5, 2.0])]
     assert once() == once()
+
+
+# -- far avoid's memory: kept until driven past ---------------------------------------------
+
+def _far_avoid_ctx(x=0.0, y=0.0, heading=0.0, t=0.0, depth=()):
+    from types import SimpleNamespace
+    from autonomy.geometry import Pose
+    from autonomy.robot import RobotProfile
+    profile = RobotProfile(length=0.55, width=0.28, front_offset=0.34, turn_radius=0.65,
+                           camera_ahead=0.3, slow_range=1.6)
+    local = Pose(x, y, heading)
+    snapshot = SimpleNamespace(local=local, t=t, ranges=lambda kind: list(depth) if kind == 'depth' else [])
+    return SimpleNamespace(snapshot=snapshot, profile=profile, pose=local)
+
+
+def test_far_avoid_remembers_until_driven_past():
+    from autonomy.subsumption import FarAvoid
+    from autonomy.world import RangeReading
+    layer = FarAvoid()
+    # A post seen 1 m ahead and 30 degrees right of the camera, then out of view.
+    post = RangeReading('d', 30.0, 1.0, 4.0, 10.0, 'depth')
+    layer.remember(_far_avoid_ctx(depth=[post]), [post], [post])
+    assert len(layer.memory) == 1
+    (px, py, _), = layer.memory.values()
+    # Ten seconds on, beside the nose (well past the old 4 s): still remembered, and blocking a right turn.
+    ctx = _far_avoid_ctx(y=py - 0.2, t=10.0)
+    layer.remember(ctx, [], [])
+    assert len(layer.memory) == 1 and layer.side_blocked(ctx, 1) and not layer.side_blocked(ctx, -1)
+    # Driven past it (behind the rear bumper and then some): gone.
+    ctx = _far_avoid_ctx(y=py + 0.9, t=12.0)
+    layer.remember(ctx, [], [])
+    assert layer.memory == {}
+
+
+def test_far_avoid_forgets_what_it_now_sees_past():
+    from autonomy.subsumption import FarAvoid
+    from autonomy.world import RangeReading
+    layer = FarAvoid()
+    near = RangeReading('d', 0.0, 1.2, 4.0, 10.0, 'depth')
+    layer.remember(_far_avoid_ctx(depth=[near]), [near], [near])
+    assert len(layer.memory) == 1
+    # No reading there isn't clear space (stereo sees nothing on a plain fence): kept.
+    blank = RangeReading('d', 0.0, None, 4.0, 10.0, 'depth')
+    layer.remember(_far_avoid_ctx(t=1.0, depth=[blank]), [], [blank])
+    assert len(layer.memory) == 1
+    # A reading well beyond it, through where it was: it wasn't there (or has gone).
+    far = RangeReading('d', 0.0, 3.5, 4.0, 10.0, 'depth')
+    layer.remember(_far_avoid_ctx(t=2.0, depth=[far]), [], [far])
+    assert layer.memory == {}
+
+
+def test_far_avoid_ignores_the_object_being_approached():
+    from autonomy.engine import Exclusion
+    from autonomy.geometry import Pose
+    from autonomy.subsumption import FarAvoid
+    layer = FarAvoid()
+    ctx = _far_avoid_ctx()
+    layer.memory = {(0, 0): [0.45, 0.4, 0.0]}            # beside the nose, on the right
+    assert layer.side_blocked(ctx, 1)
+    cone = Exclusion.object(Pose(0.0, 0.0, 0.0), 0.45, 0.4, radius=0.2)
+    assert not layer.side_blocked(ctx, 1, [cone])

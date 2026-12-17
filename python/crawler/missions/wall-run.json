@@ -1,0 +1,12 @@
+{
+  "name": "Wall run",
+  "type": "waypoints",
+  "start_heading": 0,
+  "time_limit": 300,
+  "_comment": "Behind a long wall and back: for following a wall that the camera can't see beside the car (sim world worlds/wall.json).",
+  "waypoints": [
+    {"name": "A", "x": 4.5, "y": 12.0},
+    {"name": "Home", "x": 0.0, "y": 0.0}
+  ],
+  "sim_world": "wall"
+}

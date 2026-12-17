@@ -83,37 +83,90 @@ class CloseAvoid(Layer):
 class FarAvoid(Layer):
     """Depth sectors in the path: steer toward the side with more room, slowing.
 
-    It also remembers what the depth grid saw for a few seconds, in the smooth local frame. A
-    robot that can't turn in place swings its nose sideways when it turns, into things that are
-    already outside the camera's view (the end of a hedge it's going round): while remembered
-    obstacles are close on the side it wants to turn to, it holds its heading instead."""
+    It also remembers what the depth grid saw, in the smooth local frame. A robot that can't turn
+    in place swings its nose sideways when it turns, into things that are already outside the
+    camera's view (the end of a hedge it's going round): while remembered obstacles are close on
+    the side it wants to turn to, it holds its heading instead.
+
+    A point is remembered until the robot has driven past it (behind the rear bumper, or out of
+    reach), not for a fixed time: a slow turn round the end of a wall takes as long as it takes.
+    Where the camera now sees something farther off, what it remembered nearer there is dropped."""
     name = 'far avoid'
-    MEMORY_S = 4.0
+    MAX_AGE_S = 60.0              # a backstop: the local frame is good for this long, standing still
+    BEHIND = 0.5                  # m behind the rear bumper: passed
+    BEYOND = 1.0                  # m beyond the depth range it remembers: out of reach
+    CELL = 0.1                    # m: one point per cell
+    CLEAR_FROM = 0.6              # m from the camera: closer, it can't vouch for clear space
+    CLEAR_MARGIN = 0.3            # m short of a sector's reading counts as seen clear
     SIDE_CLEARANCE = 0.6          # m beyond half the robot's width
 
     def __init__(self, path_half_width=22.0, turn=35.0):
         self.path_half_width = path_half_width
         self.turn = turn
-        self.memory = []          # [x, y, t] in the local frame
+        self.memory = {}          # cell: [x, y, t] in the local frame
 
-    def remember(self, ctx, sectors):
+    def remember(self, ctx, sectors, seen):
         local = ctx.snapshot.local
-        camera = type(local)(*local.project(0.0, ctx.profile.camera_ahead), local.heading)
+        p = ctx.profile
+        camera = type(local)(*local.project(0.0, p.camera_ahead), local.heading)
         t = ctx.snapshot.t
-        self.memory = [m for m in self.memory if t - m[2] < self.MEMORY_S]
+        remember_within = p.slow_range * 1.5
+        behind = -(p.length - p.front_offset) - self.BEHIND
+        beyond = remember_within + p.camera_ahead + self.BEYOND
+        kept = {}
+        for cell, m in self.memory.items():
+            if t - m[2] > self.MAX_AGE_S:
+                continue
+            d = local.distance_to(m[0], m[1])
+            if d > beyond or d * math.cos(math.radians(local.relative_bearing_to(m[0], m[1]))) < behind:
+                continue           # driven past it
+            if self.seen_clear(camera, m, seen):
+                continue
+            kept[cell] = m
         for s in sectors:
-            if s.range is not None and s.range < ctx.profile.slow_range * 1.5:
+            if s.range is not None and s.range < remember_within:
                 x, y = camera.project(s.bearing, s.range)
-                self.memory.append([x, y, t])
-        if len(self.memory) > 600:
-            self.memory = self.memory[-600:]
+                kept[(round(x / self.CELL), round(y / self.CELL))] = [x, y, t]
+        self.memory = kept
 
-    def side_blocked(self, ctx, side):
+    def seen_clear(self, camera, point, seen):
+        """Does a sector the camera sees now show clear space where this point is?"""
+        d = camera.distance_to(point[0], point[1])
+        if d < self.CLEAR_FROM:
+            return False
+        rel = camera.relative_bearing_to(point[0], point[1])
+        for s in seen:
+            # No reading isn't proof of clear space: stereo finds nothing on a plain fence either.
+            if s.range is not None and abs(((rel - s.bearing) + 180) % 360 - 180) <= s.fov / 2:
+                if d < s.range - self.CLEAR_MARGIN:
+                    return True
+        return False
+
+    @staticmethod
+    def expected(local, x, y, exclusions):
+        """Is this remembered point the object a goal is closing on (its exclusions)? Worked out
+        relative to the robot, so the world pose and the local frame can differ."""
+        rel = local.relative_bearing_to(x, y)
+        d = local.distance_to(x, y)
+        for e in exclusions:
+            if 'depth' not in e.kinds:
+                continue
+            if e.x is not None:
+                ox, oy = local.project(e.bearing, e.range)
+                if math.hypot(x - ox, y - oy) <= e.radius + 0.35:
+                    return True
+            elif abs(((rel - e.bearing) + 180) % 360 - 180) <= e.tolerance and d >= e.range - 0.6:
+                return True
+        return False
+
+    def side_blocked(self, ctx, side, exclusions=()):
         """A remembered obstacle beside the nose, on that side (+1 right, -1 left)?"""
         local = ctx.snapshot.local
         p = ctx.profile
         reach = p.width / 2 + self.SIDE_CLEARANCE
-        for x, y, _ in self.memory:
+        for x, y, _ in self.memory.values():
+            if exclusions and self.expected(local, x, y, exclusions):
+                continue
             rel = local.relative_bearing_to(x, y)
             if (rel > 0) != (side > 0) or not 15 <= abs(rel) <= 110:
                 continue
@@ -125,8 +178,9 @@ class FarAvoid(Layer):
         return False
 
     def propose(self, ctx, below, exclusions):
-        sectors = _visible(ctx.snapshot.ranges('depth'), exclusions)
-        self.remember(ctx, sectors)
+        seen = ctx.snapshot.ranges('depth')
+        sectors = _visible(seen, exclusions)
+        self.remember(ctx, sectors, seen)
         if below.speed <= 0:
             return None
         p = ctx.profile
@@ -138,20 +192,28 @@ class FarAvoid(Layer):
         ahead = self.in_path_intent(ctx, below, sectors)
         if ahead is not None:
             return ahead
-        if abs(want_turn) > 12 and self.side_blocked(ctx, 1 if want_turn > 0 else -1):
+        if abs(want_turn) > 12 and self.side_blocked(ctx, 1 if want_turn > 0 else -1, exclusions):
+            blocked = 1 if want_turn > 0 else -1
+            # Holding the heading means going straight on: that path has to be clear too.
+            ahead = self.in_path_intent(ctx, below, sectors, want=0.0, not_side=blocked, exclusions=exclusions)
+            if ahead is not None:
+                return ahead
             return Intent(min(below.speed, p.search_speed), ctx.pose.heading, None,
                           'holding heading: something close on the {}'.format('right' if want_turn > 0 else 'left'))
         return None
 
-    def in_path_intent(self, ctx, below, sectors):
+    def in_path_intent(self, ctx, below, sectors, want=None, not_side=0, exclusions=()):
+        """Something in the path (toward `want`, relative degrees; default where the navigator
+        wants to go): steer round it, to the side with more room (not `not_side`, where something
+        remembered is close beside the nose, unless the other side is blocked too)."""
         p = ctx.profile
         if not sectors:
             return None
-        # The path: where the navigator wants to go, relative to the nose.
-        want = 0.0
-        if below.heading is not None:
-            want = ((below.heading - ctx.pose.heading) + 180) % 360 - 180
-            want = clamp(want, -35.0, 35.0)
+        if want is None:
+            want = 0.0
+            if below.heading is not None:
+                want = ((below.heading - ctx.pose.heading) + 180) % 360 - 180
+                want = clamp(want, -35.0, 35.0)
         in_path = [s for s in sectors if abs(s.bearing - want) <= self.path_half_width + s.fov / 2
                    and s.blocked_within(p.slow_range)]
         if not in_path:
@@ -164,6 +226,8 @@ class FarAvoid(Layer):
             return min(ranges) if ranges else 0.0
 
         side = 1.0 if room(1) >= room(-1) else -1.0
+        if not_side and side == not_side and not self.side_blocked(ctx, -not_side, exclusions):
+            side = -float(not_side)
         if p.turn_radius > 0 and nearest.range < max(0.35, p.turn_radius * 0.6):
             # Too close to steer round going forward: back up, swinging the nose toward the room.
             return Intent(-p.reverse_speed * 0.7, None, -side,

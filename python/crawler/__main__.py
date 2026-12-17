@@ -59,6 +59,7 @@ def run_sim(args, catalog):
     if args.svg:
         write_svg(args.svg, sim_run, controller)
         print('Wrote', args.svg)
+    controller.end_mission('sim ended')         # closes the cycle log with its end record
 
 
 def run_robot(args, catalog):

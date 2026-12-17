@@ -20,6 +20,10 @@ from .config import PROFILE, CONFIG
 from .motion import AckermannModel
 from .stm32 import encoder_delta
 
+# The car from above, for the run viewer's map (mm): the pose's point is the rear axle.
+WHEELBASE_MM = 313                  # Axial Capra
+MAX_STEER_DEG = 27                  # the wheels' lock at full steering (a guess, as the sim's)
+
 WEB_STATES = {'MISSION-STARTED': ct.URC_STATE_PAUSED, 'MISSION-ENDED': ct.URC_STATE_IDLE,
               'SHUTDOWN': ct.URC_STATE_IDLE}
 
@@ -44,6 +48,7 @@ class CrawlerPlatform(Platform):
         self.last_time_ms = None
         self.last_command_t = None
         self.bus_failures = 0
+        self.sim_log = None               # the simulator's truth, for the cycle log (sim.py sets it)
         if web is not None:
             web.on_packet = self.web_packets.put
         fov = getattr(perception, 'detect_fov', None)
@@ -180,3 +185,17 @@ class CrawlerPlatform(Platform):
                 part.close()
         if self.web is not None:
             self.web.close()
+
+    # -- the cycle log --
+
+    def log_header(self):
+        p = self.profile
+        header = {'body': {'kind': 'car', 'length': int(p.length * 1000), 'width': int(p.width * 1000),
+                           'front': int(p.front_offset * 1000), 'wheelbase': WHEELBASE_MM,
+                           'max_steer': MAX_STEER_DEG}}
+        if self.sim_log is not None:
+            header['sim'] = self.sim_log.header()
+        return header
+
+    def log_cycle(self):
+        return self.sim_log.cycle() if self.sim_log is not None else {}

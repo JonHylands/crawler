@@ -1,0 +1,2876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run timeline</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --panel: #ffffff; --ink: #1f2328; --muted: #6b7178; --faint: #9aa0a6;
+    --line: #e4e2dd; --sel: #dbe9ff; --hover: #f1efe9; --accent: #2f6fde;
+    --front: #d64545; --left: #e08a1e; --right: #8a5cd6; --stuck: #1f8f8f; --explore: #3d9a50; --err: #c03636;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13px; color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line);
+           background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 14px; margin: 0 6px 0 0; font-weight: 600; }
+  header select, header input, header button { font: inherit; padding: 3px 7px; border: 1px solid #cfccc5;
+           border-radius: 5px; background: #fff; color: var(--ink); }
+  header button { cursor: pointer; }
+  header button:hover { background: var(--hover); }
+  #runSelect { max-width: 520px; }
+  #find { width: 170px; }
+  #summary { padding: 5px 12px; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--panel);
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 26px; }
+  #main { flex: 1; display: flex; min-height: 0; }
+  #timeline { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  #lanehead { display: block; height: 34px; flex: none; border-bottom: 1px solid var(--line); background: var(--panel); }
+  #viewport { flex: 1; position: relative; min-height: 0; }
+  #scroller { position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; }
+  #spacer { width: 1px; }
+  #canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #splitter { width: 6px; flex: none; cursor: col-resize; margin-right: -3px; margin-left: -3px; z-index: 5; position: relative; }
+  #splitter:hover, #splitter.dragging { background: rgba(80,120,200,.35); }
+  body.splitting { cursor: col-resize; user-select: none; }
+  #side { width: 380px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel); min-height: 0; }
+  #mapPane { height: 360px; flex: none; border-bottom: 1px solid var(--line); resize: vertical; overflow: hidden; min-height: 160px; position: relative; }
+  #mapCanvas { display: block; cursor: grab; }
+  #mapFollowBox, #compactBox { user-select: none; white-space: nowrap; }
+  #mapLegend { height: 20px; padding: 2px 8px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #detail { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; }
+  #detail h2 { font-size: 13px; margin: 0 0 4px; }
+  #detail .sub { color: var(--muted); margin-bottom: 8px; }
+  #detail table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  #detail td { padding: 1px 4px; vertical-align: top; border-bottom: 1px solid #f0eee9; }
+  #detail td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+  #detail table.fig td:first-child { white-space: normal; width: 62%; }
+  #detail table.fig td:last-child { white-space: nowrap; }
+  #detail .low { color: var(--front); font-weight: 600; }
+  #detail pre { white-space: pre-wrap; font-size: 11px; background: #f6f5f2; padding: 6px; border-radius: 4px; margin: 4px 0; }
+  #detail .ev { padding: 2px 0; cursor: pointer; }
+  #detail .ev:hover { text-decoration: underline; }
+  #detail .nav { display: flex; gap: 6px; margin: 8px 0; }
+  #detail .nav button { font: inherit; padding: 2px 8px; border: 1px solid #cfccc5; border-radius: 5px; background: #fff; cursor: pointer; }
+  #detail h3 { font-size: 12px; margin: 10px 0 3px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+  #tip { position: fixed; pointer-events: none; background: #23272e; color: #fff; padding: 4px 7px; border-radius: 4px;
+         font-size: 12px; white-space: pre; display: none; z-index: 10; max-width: 600px; overflow: hidden; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column;
+           color: var(--muted); gap: 8px; text-align: center; padding: 20px; }
+  #empty .big { font-size: 16px; color: var(--ink); }
+  body.drag #viewport { outline: 3px dashed var(--accent); outline-offset: -6px; }
+  #overlay { position: fixed; inset: 0; background: rgba(30,32,36,.35); display: none; align-items: flex-start; justify-content: center; z-index: 20; padding: 50px 20px; }
+  #overlay .box { background: #fff; border-radius: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.25); max-width: 95vw; max-height: 85vh; overflow: auto; padding: 14px 16px; }
+  #overlay table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  #overlay th, #overlay td { padding: 3px 10px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+  #overlay th { position: sticky; top: -14px; background: #fff; cursor: pointer; }
+  #overlay th:first-child, #overlay td:first-child { color: var(--muted); white-space: nowrap; }
+  #overlay .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  #overlay button { font: inherit; padding: 3px 9px; border: 1px solid #cfccc5; border-radius: 5px; background: #fff; cursor: pointer; }
+  #detail .link { color: var(--accent); cursor: pointer; }
+  #detail .link:hover { text-decoration: underline; }
+  .kbd { border: 1px solid #cfccc5; border-radius: 3px; padding: 0 4px; font-size: 11px; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="appTitle">Run timeline</h1>
+  <input type="file" id="files" multiple accept=".jsonl,.log,.txt,.json">
+  <select id="runSelect" title="Runs in the loaded files"></select>
+  <input id="find" placeholder="Find event text (Enter)" title="Jump to the next event whose source or text contains this">
+  <span class="rozOnly" title="Suspected phantom obstacles (Roz): front triggers after a sudden range drop (see the run summary)">
+    <button id="prevSuspect">◀</button><button id="nextSuspect">suspect ▶</button></span>
+  <label class="rozOnly" title="Roz: pitch at or beyond this counts as nose down (negative: nose down is negative pitch; the sign is still to be confirmed on the robot)">nose-down pitch
+    <input id="noseDown" type="number" step="1" style="width:54px"> °</label>
+  <button id="collapse" title="Collapse every expanded second">Collapse all</button>
+  <button id="summaryBtn" title="This run's figures">Summary</button>
+  <button id="compareBtn" title="Every loaded run's figures side by side, to copy as a baseline">Compare runs</button>
+  <button id="mapBtn" title="Show or hide the top-down map of the run">Map</button>
+  <span id="replayBox" style="display:none" title="Play the run back in real time from the selected cycle (or the start), as if it were live. Space starts and stops it; clicking a row jumps there."><button id="replayBtn">▶ Replay</button><select id="replaySpeed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></span>
+  <button id="liveBtn" title="Follow a run as it happens, from a live stream (Roz: python3 -m roz.receiver --live)">Live</button>
+  <label id="followBox" style="display:none" title="Keep the newest second in view (scrolling up turns this off)"><input type="checkbox" id="follow" checked> follow</label>
+  <label id="mapFollowBox" title="Keep the robot in the middle of the map, as near as the map's edges allow (zoom in to see it move). Dragging the map turns this off."><input type="checkbox" id="mapFollow"> follow robot</label>
+  <label id="compactBox" title="Show only the time, the navigator state and the events, for a narrow screen such as a tablet (the readings are still in the detail panel when you click a row). On by itself the first time on a narrow screen."><input type="checkbox" id="compact"> compact</label>
+  <span id="liveStatus" class="mono" style="color:var(--muted)"></span>
+  <span id="status" style="color:var(--muted)"></span>
+</header>
+<div id="summary"></div>
+<div id="main">
+  <div id="timeline">
+    <canvas id="lanehead"></canvas>
+    <div id="viewport">
+      <div id="scroller"><div id="spacer"></div></div>
+      <canvas id="canvas"></canvas>
+      <div id="empty">
+        <div class="big">Open a cycle log (.jsonl) and/or a text log (.log)</div>
+        <div>Use the file picker above, or drop files anywhere on the page. Both at once lines them up by the shared millisecond clock.</div>
+        <div>Any robot that writes the shared format (cycle-log-format.md): Roz, Crawler, ... Served over HTTP, <span class="mono">timeline.html?file=samples/x.jsonl</span> opens a file.</div>
+        <div>Click a second to expand it into its cycles; click a cycle for every logged value.
+          Keys: <span class="kbd">↑</span> <span class="kbd">↓</span> move, <span class="kbd">→</span> <span class="kbd">←</span> expand and collapse,
+          <span class="kbd">Enter</span> toggle.</div>
+      </div>
+    </div>
+  </div>
+  <div id="splitter" title="Drag to resize the map and detail panel; double-click to reset"></div>
+  <div id="side">
+    <div id="mapPane" title="Scroll to zoom, drag to pan, double-click to fit, click the path to go to that cycle. Drag the bottom edge to resize.">
+      <canvas id="mapCanvas"></canvas><div id="mapLegend"></div>
+    </div>
+    <div id="detail"></div>
+  </div>
+</div>
+<div id="tip"></div>
+<div id="overlay"><div class="box" id="overlayBox"></div></div>
+
+<script>
+'use strict';
+
+// =============================================================================
+//   Parsing
+// =============================================================================
+
+const RANGE_NAMES = ['L', 'FL', 'F', 'FR', 'R'];
+
+// Which robot wrote a log: a version 2 header says (`robot`); version 1 logs are Roz's, and a
+// text log's file name ends with the robot's name (2026-12-17-crawler.log). Roz's own analysis
+// (phantom obstacles, gait, its figures and verdict) runs only on Roz's runs; any other robot
+// gets the generic lanes, figures and map its header describes (cycle-log-format.md).
+function robotOf(header, fileName) {
+  if (header && header.robot) return String(header.robot).toUpperCase();
+  if (header) return 'ROZ';
+  const m = /-([a-z][a-z0-9_]*)\.(log|txt)$/i.exec(fileName || '');
+  return m ? m[1].toUpperCase() : 'ROZ';
+}
+
+function classify(src, msg) {
+  if (src === 'Engine') {   // the shared goal engine (autonomy): Start, Succeeded, Failed, Abandoned, Signal, Mission
+    if (/^Failed/.test(msg)) return 'error';
+    if (/^Signal/.test(msg)) return 'avoid';
+    if (/^Mission/.test(msg)) return 'mission';
+    return 'state';
+  }
+  if (/^ERROR|WARNING|BusError|Error:|vvvvvvvv|Exception|failed|Traceback/i.test(msg) || src === 'Watchdog') return 'error';
+  if (/^Avoiding |^Done avoiding/.test(msg)) return 'avoid';
+  if (/^Starting mission|^Finished mission|^Interrupted|time limit|^Done navigation|^\w+ - Starting run|^Mission/.test(msg)) return 'mission';
+  if (src === 'FSM') return 'state';
+  if (/^Bus voltage/.test(msg)) return 'volts';
+  return 'other';
+}
+
+const KIND_COLOR = { suspect: '#c2187a', error: '#c03636', avoid: '#d6731e', mission: '#2f6fde', state: '#6b7178', volts: '#9aa0a6', other: '#8b8f94' };
+const KIND_RANK = { suspect: -1, mission: 0, avoid: 1, error: 2, state: 3, other: 4, volts: 5 };
+
+function makeEvent(ms, src, msg, origin) {
+  const ev = { ms, src, msg, kind: classify(src, msg), origin, extra: null, cycle: -1 };
+  const m = /^Bus voltage ([\d.]+) volts/.exec(msg);
+  if (m) ev.volts = parseFloat(m[1]);
+  return ev;
+}
+
+// Wall-clock strings carry no zone: hold them as if UTC and always format with UTC getters.
+function parseWall(date, time) { return Date.parse(date + 'T' + time + 'Z'); }
+function pad(n, w = 2) { return String(n).padStart(w, '0'); }
+function fmtWall(t, withMs) {
+  if (t == null || isNaN(t)) return '';
+  const d = new Date(t);
+  let s = pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+  if (withMs) s += '.' + pad(d.getUTCMilliseconds(), 3);
+  return s;
+}
+function fmtDate(t) { const d = new Date(t); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+function fmtDur(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  return Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+}
+
+// --- cycle log ---------------------------------------------------------------
+
+function parseCycleLog(text, fileName) {
+  const runs = [];
+  let run = null, bad = 0;
+  const lines = text.split('\n');
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    if (!line || line.charCodeAt(0) !== 123) { if (line.trim()) bad++; continue; }   // '{'
+    let r;
+    try { r = JSON.parse(line); } catch (e) { bad++; continue; }
+    if (r.k === 'run') {
+      run = { file: fileName, header: r, cycles: [], events: [], end: null };
+      runs.push(run);
+      continue;
+    }
+    if (!run) {   // records before any header (a mid-run capture): make a headerless run
+      run = { file: fileName, header: null, cycles: [], events: [], end: null };
+      runs.push(run);
+    }
+    if (r.k === 'c') run.cycles.push(r);
+    else if (r.k === 'ev') run.events.push(makeEvent(r.ms, r.src || '', r.msg || '', 'cycle log'));
+    else if (r.k === 'end') run.end = r;
+    // unknown kinds are skipped, as the spec says
+  }
+  return { runs, bad };
+}
+
+// --- text log ------------------------------------------------------------------
+
+const LINE_RE = /^(\d{4}-\d\d-\d\d)\|(\d\d:\d\d:\d\d)\|(.*)$/;
+
+function parseTextLog(text, fileName) {
+  const entries = [];
+  let bad = 0, prev = null;
+  const lines = text.split(/\r\n|\n|\r/);
+  let lineNo = 0;
+  for (const raw of lines) {
+    lineNo++;
+    const line = raw.replace(/\u0000/g, '').replace(/\s+$/, '');
+    if (!line) continue;
+    const m = LINE_RE.exec(line);
+    if (!m) {
+      if (prev) (prev.extra || (prev.extra = [])).push(line); else bad++;
+      continue;
+    }
+    let rest = m[3], ms = null;
+    const mm = /^(\d+)\|/.exec(rest);
+    if (mm) { ms = Number(mm[1]); rest = rest.slice(mm[0].length); }
+    const bar = rest.indexOf('|');
+    const src = bar >= 0 ? rest.slice(0, bar) : '';
+    const msg = bar >= 0 ? rest.slice(bar + 1) : rest;
+    prev = { wall: parseWall(m[1], m[2]), ms, src, msg, extra: null, line: lineNo };
+    entries.push(prev);
+  }
+
+  // Split into runs: at "ROZ - Starting run" (with its ##### line), or where the clock goes backwards.
+  const segments = [];
+  let cur = null;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const isHash = /^#{10,}$/.test(e.msg) && entries[i + 1] && /^\w+ - Starting run/.test(entries[i + 1].msg);
+    const isStart = /^\w+ - Starting run/.test(e.msg) && !(i > 0 && /^#{10,}$/.test(entries[i - 1].msg));
+    const backwards = cur && e.ms != null && cur.lastMs != null && e.ms < cur.lastMs - 1000;
+    if (!cur || isHash || isStart || backwards) {
+      cur = { entries: [], lastMs: null };
+      segments.push(cur);
+    }
+    cur.entries.push(e);
+    if (e.ms != null) cur.lastMs = e.ms;
+  }
+
+  const runs = [];
+  for (const seg of segments) {
+    const ents = seg.entries;
+    // Old logs have no millis field: make one from the wall clock (spread within each second).
+    const allMs = ents.every(e => e.ms != null);
+    let wallOffset;
+    if (allMs) {
+      wallOffset = -Infinity;
+      for (const e of ents) wallOffset = Math.max(wallOffset, e.wall - e.ms);
+    } else {
+      let lastWall = null, j = 0;
+      for (const e of ents) { j = e.wall === lastWall ? j + 1 : 0; lastWall = e.wall; e.ms = e.wall + Math.min(j, 999); }
+      wallOffset = 0;
+    }
+    const events = [], pseudo = [];
+    for (const e of ents) {
+      // Per-cycle chatter (Smalltalk and early Python): signals, not events.
+      let m;
+      if ((m = /^heading: (-?\d+) delta heading: (-?[\d.]+)/.exec(e.msg))) {
+        pseudo.push({ ms: e.ms, nav: e.src, heading: Number(m[1]), d_heading: Number(m[2]) });
+        continue;
+      }
+      if ((m = /^distance to zone: (-?[\d.]+)/.exec(e.msg))) {
+        const last = pseudo[pseudo.length - 1];
+        if (last && Math.abs(last.ms - e.ms) <= 5 && last.dist == null) last.dist = Number(m[1]);
+        else pseudo.push({ ms: e.ms, nav: e.src, dist: Number(m[1]) });
+        continue;
+      }
+      if (e.src === 'Turn Around' && (m = /^Robot heading: (-?\d+)/.exec(e.msg))) {
+        pseudo.push({ ms: e.ms, nav: e.src, heading: Number(m[1]) });
+        continue;
+      }
+      const ev = makeEvent(e.ms, e.src, e.msg, 'text log, line ' + e.line);
+      ev.extra = e.extra;
+      if (ev.extra && ev.kind !== 'error' && ev.extra.some(l => /Error|>>/.test(l))) ev.kind = 'error';
+      events.push(ev);
+    }
+    runs.push({ file: fileName, events, pseudo, wallOffset, first: ents[0], date: fmtDate(ents[0].wall), robot: robotOf(null, fileName) });
+  }
+  return { runs, bad, lines: entries.length };
+}
+
+// =============================================================================
+//   The run model
+// =============================================================================
+
+function hashColor(name) {
+  const fixed = {
+    'Walking': '#5fae6e', 'Obstacle Avoidance': '#d64545', 'Shutdown': '#8d9096',
+    'Walk To End Zone': '#4a86d8', 'Walk To Start Zone': '#36a3a3', 'Turn Around': '#9b6ad6',
+    'Start': '#b8b19a', 'Reached End Zone': '#c9a227', 'Reached Start Zone': '#c9a227', 'Finished': '#8d9096',
+  };
+  if (fixed[name]) return fixed[name];
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 'hsl(' + (h % 360) + ',45%,58%)';
+}
+
+function lowerBound(arr, ms) {   // first index with arr[i].ms >= ms
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid].ms < ms) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+function spansFrom(points, endMs) {   // points: [{ms, name}] in time order -> [{ms0, ms1, name}]
+  const spans = [];
+  for (const p of points) {
+    const last = spans[spans.length - 1];
+    if (last && last.name === p.name) continue;
+    if (last) last.ms1 = p.ms;
+    spans.push({ ms0: p.ms, ms1: endMs, name: p.name });
+  }
+  return spans;
+}
+
+// The range lanes: the header's `range_lanes` (each the nearest of some sensors, with marks: the
+// first is the trigger), else Roz's: one lane per sensor, the front with its trigger and clear.
+function rangeLanesOf(r) {
+  const h = r.header || {}, names = r.rangeNames;
+  if (h.range_lanes) return h.range_lanes.map(l => ({ title: l.title, idx: (l.of || []).map(n => names.indexOf(n)).filter(i => i >= 0),
+                                                      lo: l.lo || 0, hi: l.hi || 1000, marks: l.marks || [] })).filter(l => l.idx.length);
+  const th = r.thresholds;
+  return names.map((n, i) => ({ title: n, idx: [i], lo: 0, hi: 1000, avg: true,
+                                marks: i === 2 ? [th.front_obstacle, th.front_clear] : [th.side_obstacle] }));
+}
+
+// The other signal lanes: the header's `lanes` ({key, title, lo, hi, circ, zero, places}), else Roz's.
+function signalsOf(r) {
+  const h = r.header || {};
+  if (h.lanes) return h.lanes;
+  return [
+    { key: 'pitch', title: 'pitch °', lo: -15, hi: 15, zero: true, w: 64, color: '#7a4fb5' },
+    { key: 'heading', title: 'heading °', lo: 0, hi: 360, circ: true, w: 64, color: '#2f8a6b' },
+    { key: 'fwd', title: 'fwd', lo: 0, hi: r.maxFwd, w: 52, color: '#c07a1a' },
+    { key: 'rot', title: 'rot', lo: -0.75, hi: 0.75, zero: true, places: 2, w: 52, color: '#b8456e' },
+    { key: 'dist', title: 'zone mm', lo: 0, hi: 5000, w: 60, color: '#4a86d8' },
+  ];
+}
+const SIGNAL_COLORS = ['#c07a1a', '#b8456e', '#2f8a6b', '#7a4fb5', '#4a86d8', '#6b8e23', '#a0522d', '#5f6b7a'];
+
+class Run {
+  constructor(o) {
+    Object.assign(this, o);   // title, header, cycles, events, wallOffset, files, pseudo, end
+    this.events.sort((a, b) => a.ms - b.ms);
+    this.cycles.sort((a, b) => a.ms - b.ms);
+    const times = [];
+    if (this.cycles.length) times.push(this.cycles[0].ms, this.cycles[this.cycles.length - 1].ms);
+    if (this.events.length) times.push(this.events[0].ms, this.events[this.events.length - 1].ms);
+    if (this.header && this.header.ms != null) times.push(this.header.ms);
+    if (this.end) times.push(this.end.ms);
+    this.t0 = Math.min(...times);
+    this.t1 = Math.max(...times);
+    this.nSec = Math.floor((this.t1 - this.t0) / 1000) + 1;
+    this.thresholds = Object.assign({ front_obstacle: 250, front_clear: 300, side_obstacle: 250 },
+                                    this.header && this.header.thresholds || {});
+    this.maxFwd = this.header && this.header.max_forward_speed || 120;
+    this.servos = this.header && this.header.servos || null;
+    this.robot = robotOf(this.header, this.files && this.files[0]);
+    if (o.robot && !this.header) this.robot = o.robot;
+    this.roz = this.robot === 'ROZ';
+    this.rangeNames = this.header && this.header.ranges || RANGE_NAMES;
+    this.rangeLanes = rangeLanesOf(this);
+    this.signals = signalsOf(this);
+    this.buildSpans();
+    this.attachEvents();
+    this.buildSeconds();
+    this.statCache = new Map();
+  }
+
+  wall(ms) { return this.wallOffset == null ? null : ms + this.wallOffset; }
+
+  // A range lane's reading at a cycle: the nearest of its sensors (mm), or null.
+  laneRange(lane, c, avg) {
+    const a = avg ? c.rng_avg : c.rng;
+    if (!a) return null;
+    let v = null;
+    for (const k of lane.idx) { const x = a[k]; if (x != null && (v == null || x < v)) v = x; }
+    return v;
+  }
+
+  buildSpans() {
+    const c = this.cycles;
+    if (c.length && c.some(x => x.nav != null)) {
+      this.navSpans = spansFrom(c.filter(x => x.nav != null).map(x => ({ ms: x.ms, name: x.nav })), c[c.length - 1].ms + 20);
+    } else {
+      const pts = [], goals = [];
+      for (const e of this.events) {
+        const m = /^(.+?) - (?:Entering|Setting currentState to startState:) (.+)$/.exec(e.msg);
+        if (e.src === 'FSM' && m && m[1] !== 'watchdog') pts.push({ ms: e.ms, name: m[2] });
+        // The shared goal engine's lines: the goal on top of the stack is what it's doing.
+        let g;
+        if (e.src === 'Engine' && (g = /^Start (.+?)(?:: .*)?$/.exec(e.msg))) { goals.push(g[1]); pts.push({ ms: e.ms, name: g[1] }); }
+        else if (e.src === 'Engine' && (g = /^(?:Succeeded|Failed|Abandoned) (.+?)(?:: .*)?$/.exec(e.msg))) {
+          const k = goals.lastIndexOf(g[1]);
+          if (k >= 0) goals.splice(k);
+          pts.push({ ms: e.ms, name: goals.length ? goals[goals.length - 1] : '' });
+        }
+        if (e.kind === 'mission' && /^Finished mission|^Done navigation|^Interrupted|^\w+ - Starting|^Mission .+ ended/.test(e.msg)) pts.push({ ms: e.ms, name: '' });
+      }
+      this.navSpans = spansFrom(pts, this.t1).filter(s => s.name);
+    }
+    // Missions: the header's mission for a cycle log, else Starting/Finished mission lines.
+    const ms = [];
+    let open = null;
+    for (const e of this.events) {
+      let m;
+      if ((m = /^Starting mission: (.+)$/.exec(e.msg) || /^Mission (.+) started/.exec(e.msg))) {
+        if (open) { open.ms1 = e.ms; }
+        open = { ms0: e.ms, ms1: this.t1, name: m[1] };
+        ms.push(open);
+      } else if (open && /^Finished mission|^Done navigation|^\w+ - Starting run|^Mission .+ ended/.test(e.msg)) {
+        open.ms1 = e.ms; open = null;
+      }
+    }
+    if (this.header) {
+      const name = this.header.mission || this.header.navigator || 'run';
+      const endMs = this.end ? this.end.ms : this.t1;
+      if (!ms.some(s => s.ms0 <= this.header.ms + 50 && s.ms1 >= this.header.ms)) ms.push({ ms0: this.header.ms, ms1: endMs, name });
+      ms.sort((a, b) => a.ms0 - b.ms0);
+    }
+    this.missionSpans = ms;
+  }
+
+  attachEvents() {
+    // A cycle record is published after the events its cycle logged, so an event belongs to
+    // the first cycle stamped at or after it.
+    const c = this.cycles;
+    const window = c.length && c[0].k === 'c' ? 60 : 40;
+    for (const e of this.events) {
+      const i = lowerBound(c, e.ms);
+      e.cycle = (i < c.length && c[i].ms - e.ms <= window) ? i : -1;
+    }
+    this.volts = this.events.filter(e => e.volts != null).map(e => ({ ms: e.ms, v: e.volts }));
+    for (const x of c) if (typeof x.volts === 'number') this.volts.push({ ms: x.ms, v: x.volts });
+    this.volts.sort((a, b) => a.ms - b.ms);
+  }
+
+  sec(ms) { return Math.floor((ms - this.t0) / 1000); }
+
+  buildSeconds() {
+    const n = this.nSec, c = this.cycles;
+    this.secC0 = new Int32Array(n + 1);
+    // cycles are sorted, so each second's cycles are one contiguous run
+    let ci = 0;
+    for (let s = 0; s <= n; s++) {
+      const lim = this.t0 + s * 1000;
+      while (ci < c.length && c[ci].ms < lim) ci++;
+      this.secC0[s] = ci;
+    }
+    this.secC0[n] = c.length;
+    this.secEv = new Array(n);
+    for (let s = 0; s < n; s++) this.secEv[s] = null;
+    this.events.forEach((e, idx) => {
+      const s = Math.min(n - 1, this.sec(e.cycle >= 0 ? c[e.cycle].ms : e.ms));
+      (this.secEv[s] || (this.secEv[s] = [])).push(idx);
+    });
+    this.secVolts = new Array(n).fill(null);
+    for (const v of this.volts) {
+      const s = this.sec(v.ms);
+      if (s < 0 || s >= n) continue;
+      const cur = this.secVolts[s];
+      this.secVolts[s] = cur ? [Math.min(cur[0], v.v), Math.max(cur[1], v.v)] : [v.v, v.v];
+    }
+  }
+
+  cyclesOf(s) { return [this.secC0[s], this.secC0[s + 1]]; }
+  isEmpty(s) { return this.secC0[s] === this.secC0[s + 1] && !this.secEv[s] && !this.secVolts[s]; }
+
+  // min and max of get(cycle) over second s (cached)
+  stat(key, s, get) {
+    const k = key + ':' + s;
+    let r = this.statCache.get(k);
+    if (r !== undefined) return r;
+    const [a, b] = this.cyclesOf(s);
+    let lo = Infinity, hi = -Infinity;
+    for (let i = a; i < b; i++) {
+      const v = get(this.cycles[i]);
+      if (v == null || isNaN(v)) continue;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    r = lo === Infinity ? null : [lo, hi];
+    this.statCache.set(k, r);
+    return r;
+  }
+
+  // heading-style circular range over second s: [lo, hi] unwrapped (hi - lo <= 360)
+  circStat(key, s, get) {
+    const k = key + ':' + s;
+    let r = this.statCache.get(k);
+    if (r !== undefined) return r;
+    const [a, b] = this.cyclesOf(s);
+    let prev = null, lo = Infinity, hi = -Infinity;
+    for (let i = a; i < b; i++) {
+      let v = get(this.cycles[i]);
+      if (v == null || isNaN(v)) continue;
+      if (prev != null) { while (v - prev > 180) v -= 360; while (v - prev < -180) v += 360; }
+      prev = v;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    r = lo === Infinity ? null : [lo, Math.min(hi, lo + 360)];
+    this.statCache.set(k, r);
+    return r;
+  }
+
+  has(get) { return this.cycles.some(c => { const v = get(c); return v != null && !isNaN(v); }); }
+
+  // Replace the viewer's own marker events (suspected phantoms) and rebuild the indexes.
+  setFlags(flags) {
+    this.events = this.events.filter(e => e.origin !== 'viewer analysis').concat(flags);
+    this.events.sort((a, b) => a.ms - b.ms || (a.origin === 'viewer analysis') - (b.origin === 'viewer analysis'));
+    this.attachEvents();
+    this.buildSeconds();
+  }
+}
+
+// =============================================================================
+//   Analysis: suspected phantom obstacles, floor readings, run figures
+// =============================================================================
+
+let noseDownPitch = Number(localStorage.getItem('roz.noseDownPitch') || -7);
+function isNoseDown(p) { return p != null && (noseDownPitch < 0 ? p <= noseDownPitch : p >= noseDownPitch); }
+function noseNear(c, i, k) {   // nose down at any cycle within k of i (pitch and ranges update at different cycles)
+  for (let j = Math.max(0, i - k); j <= Math.min(c.length - 1, i + k); j++) if (isNoseDown(c[j].pitch)) return j;
+  return -1;
+}
+
+// python/roz/analyse.py uses the same rules (front_triggers, floor_readings): change both together.
+// A front trigger is suspect when the front range fell suddenly, which a wall approached at
+// walking speed can't do (150 mm/s covers 30 mm in 200 ms): "likely phantom" if the nose was
+// also down (the floor), "sudden drop" if not (something moved in front: a hand, a foot).
+function analyse(r) {
+  const c = r.cycles, out = { triggers: [], suspects: [], floorDips: [], ready: false };
+  if (!r.roz || !c.length || !c.some(x => x.rng_avg)) return out;
+  out.ready = true;
+  const trig = r.thresholds.front_obstacle;
+  let t0s = [...new Set(r.events.filter(e => e.msg === 'Avoiding front obstacle' && e.cycle >= 0).map(e => e.cycle))];
+  if (!t0s.length) for (let i = 1; i < c.length; i++) if (c[i].dec === 'front' && c[i - 1].dec !== 'front') t0s.push(i - 1);
+  t0s.sort((a, b) => a - b);
+  for (const t of t0s) {
+    const avgF = c[t].rng_avg ? c[t].rng_avg[2] : null;
+    let maxRaw = -1, maxI = -1, nose = null;
+    for (let j = Math.max(0, t - 15); j <= Math.max(0, t - 3); j++) {
+      const v = c[j].rng ? c[j].rng[2] : null;
+      if (v != null && v > maxRaw) { maxRaw = v; maxI = j; }
+    }
+    for (let j = Math.max(0, t - 10); j <= t; j++) {
+      const p = c[j].pitch;
+      if (p != null && (nose == null || (noseDownPitch < 0 ? p < nose : p > nose))) nose = p;
+    }
+    const sudden = avgF != null && maxI >= 0 && maxRaw - avgF >= 400;
+    const down = isNoseDown(nose);
+    const reasons = [];
+    if (sudden) reasons.push('F fell from ' + maxRaw + ' to avg ' + avgF + ' in ' + (c[t].ms - c[maxI].ms) + ' ms');
+    reasons.push((down ? 'nose down' : 'nose not down') + ' (pitch ' + nose + ')');
+    const level = sudden && down ? 'likely phantom' : sudden ? 'sudden drop' : null;
+    const item = { cycle: t, level, reasons, avgF };
+    out.triggers.push(item);
+    if (level) out.suspects.push(item);
+  }
+  // Floor readings: raw F under the trigger with the nose down, while not turning away.
+  let inDip = false;
+  for (let i = 0; i < c.length; i++) {
+    const v = c[i].rng ? c[i].rng[2] : null;
+    const under = v != null && v < trig;
+    const hit = under && c[i].dec !== 'front' && noseNear(c, i, 2) >= 0;
+    if (hit && !inDip) out.floorDips.push(i);
+    inDip = under && (inDip || hit);
+  }
+  return out;
+}
+
+function ensureAnalysis(r) {
+  if (r.analysedAt === noseDownPitch) return r.analysis;
+  r.analysis = analyse(r);
+  r.analysedAt = noseDownPitch;
+  r.setFlags(r.analysis.suspects.map(s => {
+    const e = makeEvent(r.cycles[s.cycle].ms, 'Viewer', s.level + ': ' + s.reasons.join(', '), 'viewer analysis');
+    e.kind = 'suspect';
+    return e;
+  }));
+  r.metrics = null;
+  return r.analysis;
+}
+
+function pctl(sorted, p) { return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : null; }
+
+// The run's metrics: the same keys and rules as python/roz/analyse.py's `analyse` (change both
+// together), plus links into the timeline (m.links: {cyc} or {ev} per row).
+const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+function median(a) { const s = a.slice().sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; }
+function unwrapDeg(vals) {
+  const out = [];
+  let prev = null;
+  for (let v of vals) {
+    if (prev != null) { while (v - prev > 180) v -= 360; while (v - prev < -180) v += 360; }
+    out.push(v);
+    prev = v;
+  }
+  return out;
+}
+const ERROR_RE = /^ERROR|WARNING|BusError|Error:|vvvvvvvv|Exception|failed|Traceback/i;
+
+function runMetrics(r) {
+  if (r.metrics && r.metricsAt === noseDownPitch) return r.metrics;
+  if (!r.roz) { ensureAnalysis(r); r.metrics = genericMetrics(r); r.metricsAt = noseDownPitch; return r.metrics; }
+  const a = ensureAnalysis(r), c = r.cycles, h = r.header || {}, notes = r.notes || {};
+  const real = r.kind === 'cycle';
+  const stepCount = h.gait && h.gait.step_count || 40, budget = h.cycle_ms || 20;
+  const m = { real, links: {}, test: notes.test || null, floor: notes.floor || null,
+              mission: h.mission || [...new Set(r.missionSpans.map(s => s.name))].join(', ') || null, start: h.start || null };
+  if (!m.start) { const w = r.wall(r.t0); m.start = w != null ? fmtDate(w) + 'T' + fmtWall(w) : null; }
+  const endMs = r.end ? r.end.ms : (c.length ? c[c.length - 1].ms : h.ms);
+  m.seconds = h.ms != null && endMs != null ? (endMs - h.ms) / 1000 : (r.t1 - r.t0) / 1000;
+
+  // the run's health
+  m.cycles = real ? c.length : null;
+  m.skipped = 0;
+  for (let i = 1; i < c.length; i++) if (c[i].n != null && c[i - 1].n != null) m.skipped += Math.max(0, c[i].n - c[i - 1].n - 1);
+  m.dropped = r.end ? r.end.dropped : null;
+  m.ended_cleanly = !!r.end;
+  m.running = !!(r.src && r.src === live.cur && live.es && !r.end);
+  let maxDt = null, maxDtI = -1, sumDt = 0;
+  for (let i = 1; i < c.length; i++) {
+    const d = c[i].ms - c[i - 1].ms;
+    sumDt += d;
+    if (maxDt == null || d > maxDt) { maxDt = d; maxDtI = i; }
+  }
+  m.cycle_ms_mean = real && c.length > 1 ? sumDt / (c.length - 1) : null;
+  m.cycle_ms_max = real ? maxDt : null;
+  if (real && maxDtI > 0) m.links.cycle_ms = { cyc: maxDtI };
+  const loops = c.map(x => x.loop_ms).filter(v => v != null);
+  m.loop_ms_p95 = loops.length ? pctl(loops.slice().sort((x, y) => x - y), 0.95) : null;
+  m.loop_ms_max = loops.length ? Math.max(...loops) : null;
+  m.loops_over_budget = real ? loops.filter(v => v > budget).length : null;
+  const over = c.findIndex(x => x.loop_ms > budget);
+  if (over >= 0) m.links.loops = { cyc: over };
+  m.head_read_failures = real ? c.filter(x => x.head_ok === false).length : null;
+  const hf = c.findIndex(x => x.head_ok === false);
+  if (hf >= 0) m.links.head = { cyc: hf };
+  const evIdx = pred => r.events.map((e, i) => (e.origin !== 'viewer analysis' && pred(e)) ? i : -1).filter(i => i >= 0);
+  const errs = evIdx(e => ERROR_RE.test(e.msg) || e.src === 'Watchdog');
+  m.error_events = errs.length;
+  if (errs.length) m.links.errors = { ev: errs[0] };
+  const wd = evIdx(e => /^Shutting down due to/.test(e.msg));
+  m.watchdog_shutdown = wd.length > 0;
+  if (wd.length) m.links.errors = { ev: wd[0] };
+
+  // obstacles
+  if (a.ready) {
+    m.front_triggers = a.triggers.length;
+    m.likely_phantoms = a.suspects.filter(s => s.level === 'likely phantom').length;
+    m.sudden_drops = a.suspects.filter(s => s.level === 'sudden drop').length;
+    m.floor_readings = a.floorDips.length;
+    if (a.triggers.length) m.links.front = { cyc: a.triggers[0].cycle };
+    const lp = a.suspects.find(s => s.level === 'likely phantom');
+    if (lp) m.links.phantom = { cyc: lp.cycle };
+    const sd = a.suspects.find(s => s.level === 'sudden drop');
+    if (sd) m.links.sudden = { cyc: sd.cycle };
+    if (a.floorDips.length) m.links.floor = { cyc: a.floorDips[0] };
+  } else {
+    const fr = evIdx(e => e.msg === 'Avoiding front obstacle');
+    m.front_triggers = fr.length;
+    m.likely_phantoms = m.sudden_drops = m.floor_readings = null;
+    if (fr.length) m.links.front = { ev: fr[0] };
+  }
+  const lefts = evIdx(e => e.msg === 'Avoiding left side obstacle'), rights = evIdx(e => e.msg === 'Avoiding right side obstacle');
+  m.side_left = lefts.length;
+  m.side_right = rights.length;
+  const sides = lefts.concat(rights).sort((x, y) => x - y);
+  if (sides.length) m.links.side = { ev: sides[0] };
+  if (real) {
+    let av = 0;
+    for (let i = 0; i + 1 < c.length; i++) if (c[i].nav === 'Obstacle Avoidance') av += c[i + 1].ms - c[i].ms;
+    m.seconds_avoiding = av / 1000;
+  } else {
+    m.seconds_avoiding = r.navSpans.filter(s => s.name === 'Obstacle Avoidance').reduce((t, s) => t + s.ms1 - s.ms0, 0) / 1000;
+  }
+  const stucks = evIdx(e => e.src === 'Stuck' && /^Stuck \(/.test(e.msg));
+  m.stuck_detected = stucks.length;
+  if (stucks.length) m.links.stuck = { ev: stucks[0] };
+  if (real) {
+    let es = 0;
+    for (let i = 0; i + 1 < c.length; i++) if (/^Stuck: /.test(c[i].nav || '')) es += c[i + 1].ms - c[i].ms;
+    m.seconds_escaping = es / 1000;
+  } else {
+    m.seconds_escaping = r.navSpans.filter(s => /^Stuck: /.test(s.name)).reduce((t, s) => t + s.ms1 - s.ms0, 0) / 1000;
+  }
+
+  // motion: each cycle is one gait step; a foot pushes its stride (fwd) over half the gait cycle and
+  // the diagonal pairs take turns, so the body moves fwd / (stepCount / 2) per step (as LocationManager)
+  const stride = x => (x.fwd || 0) / Math.floor(stepCount / 2);
+  m.commanded_mm = real ? c.reduce((t, x) => t + stride(x), 0) : null;
+  let path = 0, anyPos = false;
+  for (let i = 1; i < c.length; i++) {
+    if (c[i].pos && c[i - 1].pos) { anyPos = true; path += Math.hypot(c[i].pos[0] - c[i - 1].pos[0], c[i].pos[1] - c[i - 1].pos[1]); }
+  }
+  m.dead_reckoned_mm = anyPos ? path : null;
+  m.measured_mm = notes.measured_mm != null ? notes.measured_mm : null;
+  m.achieved_ratio = m.measured_mm && m.commanded_mm ? m.measured_mm / m.commanded_mm : null;
+
+  // straight stretches: at least 100 cycles forward with rot 0, not counting the first 25
+  const stretches = [];
+  let s0 = null;
+  for (let i = 0; i <= c.length; i++) {
+    const ok = real && i < c.length && (c[i].fwd || 0) > 0 && Math.abs(c[i].rot || 0) < 1e-9 &&
+               c[i].yaw != null && c[i].nav !== 'Obstacle Avoidance';
+    if (ok && s0 == null) s0 = i;
+    else if (!ok && s0 != null) {
+      if (i - s0 >= 100) {
+        const a0 = s0 + 25, part = c.slice(a0, i), yaw = unwrapDeg(part.map(x => x.yaw));
+        stretches.push({ cycle: a0, mm: part.reduce((t, x) => t + stride(x), 0),
+                         change: mean(yaw.slice(-10)) - mean(yaw.slice(0, 10)) });
+      }
+      s0 = null;
+    }
+  }
+  m.straight_mm = stretches.reduce((t, x) => t + x.mm, 0);
+  m.drift_deg_per_m = m.straight_mm > 0 ? stretches.reduce((t, x) => t + x.change, 0) / (m.straight_mm / 1000) : null;
+  if (stretches.length) m.links.drift = { cyc: stretches[0].cycle };
+
+  // turns in place: at least 5 cycles with rotation and no forward speed (yaw to 10 cycles after)
+  m.turns = [];
+  s0 = null;
+  for (let i = 0; i <= c.length; i++) {
+    const ok = real && i < c.length && !(c[i].fwd || 0) && Math.abs(c[i].rot || 0) > 1e-9 && c[i].yaw != null;
+    if (ok && s0 == null) s0 = i;
+    else if (!ok && s0 != null) {
+      if (i - s0 >= 5) {
+        const yaw = unwrapDeg(c.slice(Math.max(0, s0 - 10), Math.min(c.length, i + 10)).filter(x => x.yaw != null).map(x => x.yaw));
+        m.turns.push({ cycle: s0, seconds: (c[i - 1].ms - c[s0].ms) / 1000, change: mean(yaw.slice(-10)) - mean(yaw.slice(0, 10)) });
+      }
+      s0 = null;
+    }
+  }
+  if (m.turns.length) m.links.turns = { cyc: m.turns[0].cycle };
+
+  // gait: pitch and roll swing over each complete gait cycle walked at a steady speed
+  const swings = [], prof = new Array(stepCount).fill(0), cnt = new Array(stepCount).fill(0);
+  for (let i = 0; real && i < c.length;) {
+    if (c[i].step !== 0) { i++; continue; }
+    const b = c.slice(i, i + stepCount);
+    const steady = b.length === stepCount && b.every((x, k) => x.step === k && (x.fwd || 0) > 0 && x.pitch != null) &&
+                   Math.max(...b.map(x => x.fwd)) - Math.min(...b.map(x => x.fwd)) < 1e-9;
+    if (!steady) { i++; continue; }
+    const p = b.map(x => x.pitch), rl = b.filter(x => x.roll != null).map(x => x.roll);
+    swings.push({ cycle: i, pitch: Math.max(...p) - Math.min(...p), roll: rl.length ? Math.max(...rl) - Math.min(...rl) : null });
+    b.forEach((x, k) => { prof[k] += x.pitch; cnt[k]++; });
+    i += stepCount;
+  }
+  m.gait_cycles = swings.length;
+  m.pitch_swing_median = swings.length ? median(swings.map(s => s.pitch)) : null;
+  m.pitch_swing_max = swings.length ? Math.max(...swings.map(s => s.pitch)) : null;
+  const rolls = swings.map(s => s.roll).filter(v => v != null);
+  m.roll_swing_median = rolls.length ? median(rolls) : null;
+  m.roll_swing_max = rolls.length ? Math.max(...rolls) : null;
+  if (swings.length) m.links.swing = { cyc: swings.reduce((x, y) => y.pitch > x.pitch ? y : x).cycle };
+  const profile = prof.map((v, k) => cnt[k] ? v / cnt[k] : null);
+  let low = null;
+  profile.forEach((v, k) => { if (v != null && (low == null || (noseDownPitch < 0 ? v < profile[low] : v > profile[low]))) low = k; });
+  m.nose_lowest_step = low;
+
+  // power and the notes
+  const vs = r.volts.map(v => v.v);
+  m.volts_first = vs.length ? vs[0] : null;
+  m.volts_min = vs.length ? Math.min(...vs) : null;
+  m.volts_last = vs.length ? vs[vs.length - 1] : null;
+  if (vs.length) {
+    const lowV = r.volts.find(v => v.v === m.volts_min);
+    const e = evIdx(x => x.volts != null && x.ms === lowV.ms);
+    if (e.length) m.links.volts = { ev: e[0] };
+  }
+  for (const k of ['snags', 'stuck', 'interventions', 'completed', 'comment']) m[k] = notes[k] != null ? notes[k] : null;
+  m.cycle_budget_ms = budget;
+  m.health = runHealth(m);
+  m.verdict = runVerdict(m.health);
+  r.metrics = m;
+  r.metricsAt = noseDownPitch;
+  return m;
+}
+
+// Did the run go well? The same thresholds as python/roz/analyse.py's `health` (change both).
+// Returns {row label: [level, why]} for rows with something to say; level is 'warn' or 'bad'.
+function runHealth(m) {
+  const h = {};
+  const flag = (label, level, why) => { if (!h[label] || (h[label][0] === 'warn' && level === 'bad')) h[label] = [level, why]; };
+  const n = Math.max(1, m.cycles || 0), budget = m.cycle_budget_ms;
+  const cyc = 'cycles (skipped, dropped)';
+  if (m.dropped) flag(cyc, 'bad', m.dropped + ' records dropped');
+  if (m.skipped) flag(cyc, 'warn', m.skipped + ' cycles skipped');
+  if (m.real && !m.ended_cleanly && !m.running) flag(cyc, 'warn', 'no end record');
+  if (m.cycle_ms_max != null && m.cycle_ms_max > 5 * budget) flag('cycle interval mean / max', 'bad', 'a ' + m.cycle_ms_max + ' ms gap');
+  else if (m.cycle_ms_max != null && m.cycle_ms_max > 2 * budget) flag('cycle interval mean / max', 'warn', 'a ' + m.cycle_ms_max + ' ms gap');
+  if (m.loops_over_budget) flag('loops over budget', m.loops_over_budget > 0.01 * n ? 'bad' : 'warn', m.loops_over_budget + ' loops over ' + budget + ' ms');
+  if (m.head_read_failures > 0.05 * n) flag('head read failures', 'bad', (100 * m.head_read_failures / n).toFixed(1) + '% of cycles');
+  else if (m.head_read_failures > 0.005 * n) flag('head read failures', 'warn', (100 * m.head_read_failures / n).toFixed(1) + '% of cycles');
+  if (m.watchdog_shutdown) flag('error events', 'bad', 'watchdog shutdown');
+  else if (m.error_events) flag('error events', 'warn', m.error_events + ' errors or warnings');
+  if (m.likely_phantoms) flag('  likely phantoms', 'bad', m.likely_phantoms + ' phantom obstacle turn' + (m.likely_phantoms > 1 ? 's' : ''));
+  if (m.sudden_drops) flag('  other sudden drops', 'warn', m.sudden_drops + ' sudden front drop' + (m.sudden_drops > 1 ? 's' : '') + ' with the nose up');
+  if (m.volts_min != null && m.volts_min < 9.6) flag('bus volts first / min / last', 'bad', 'down to ' + m.volts_min.toFixed(1) + ' V');
+  else if (m.volts_min != null && m.volts_min < 10.5) flag('bus volts first / min / last', 'warn', 'down to ' + m.volts_min.toFixed(1) + ' V');
+  const d = m.straight_mm >= 1000 ? m.drift_deg_per_m : null;   // judged over 1 m or more
+  const sd = v => (v >= 0 ? '+' : '') + v.toFixed(1) + ' °/m';
+  if (d != null && Math.abs(d) > 15) flag('heading drift', 'bad', sd(d));
+  else if (d != null && Math.abs(d) > 5) flag('heading drift', 'warn', sd(d));
+  const r = m.achieved_ratio;
+  if (r != null && !(r >= 0.8 && r <= 1.25)) flag('  achieved / commanded', 'bad', 'achieved ' + r.toFixed(2) + ' of commanded');
+  else if (r != null && !(r >= 0.9 && r <= 1.1)) flag('  achieved / commanded', 'warn', 'achieved ' + r.toFixed(2) + ' of commanded');
+  if (m.stuck_detected) flag('stuck episodes detected', 'warn', m.stuck_detected + ' stuck');
+  for (const [k, label] of [['snags', 'snags (notes)'], ['stuck', 'stuck episodes (notes)'], ['interventions', 'interventions (notes)']]) {
+    if (m[k]) flag(label, 'warn', m[k] + ' ' + label.split(' (')[0]);
+  }
+  if (m.completed === false) flag('completed (notes)', 'bad', 'not completed');
+  return h;
+}
+
+function runVerdict(h) {
+  const vals = Object.values(h);
+  const bad = vals.filter(v => v[0] === 'bad').map(v => v[1]), warn = vals.filter(v => v[0] === 'warn').map(v => v[1]);
+  if (bad.length) return ['bad', bad.concat(warn).join('; ')];
+  if (warn.length) return ['warn', warn.join('; ')];
+  return ['ok', 'went well'];
+}
+
+const MARK = { ok: '✓', warn: '⚠', bad: '✗' };
+const MARK_COLOR = { ok: '#2e7d4f', warn: '#b7791f', bad: '#c03636' };
+
+// The rows: [label, format(m), link key]. Labels match python/roz/analyse.py's ROWS.
+const f1 = (v, unit) => v == null ? '—' : (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(1) : String(v)) + (unit || '');
+const METRIC_ROWS = [
+  ['test', m => m.test || '—'],
+  ['mission', m => m.mission || '—'],
+  ['start', m => (m.start || '—').replace('T', ' ')],
+  ['floor', m => m.floor || '—'],
+  ['length', m => f1(m.seconds, ' s')],
+  ['cycles (skipped, dropped)', m => m.cycles == null ? '— (text log)' :
+     m.cycles + ' (' + m.skipped + ', ' + (m.ended_cleanly ? m.dropped : m.running ? 'running' : 'no end record') + ')'],
+  ['cycle interval mean / max', m => m.cycle_ms_mean == null ? '—' : f1(m.cycle_ms_mean) + ' / ' + f1(m.cycle_ms_max) + ' ms', 'cycle_ms'],
+  ['loop time p95 / max', m => m.loop_ms_p95 == null ? '—' : f1(m.loop_ms_p95) + ' / ' + f1(m.loop_ms_max) + ' ms'],
+  ['loops over budget', m => f1(m.loops_over_budget), 'loops'],
+  ['head read failures', m => f1(m.head_read_failures), 'head'],
+  ['error events', m => String(m.error_events), 'errors'],
+  ['front triggers', m => String(m.front_triggers), 'front'],
+  ['  likely phantoms', m => f1(m.likely_phantoms), 'phantom'],
+  ['  other sudden drops', m => f1(m.sudden_drops), 'sudden'],
+  ['side avoidances L / R', m => m.side_left + ' / ' + m.side_right, 'side'],
+  ['time avoiding front obstacles', m => f1(m.seconds_avoiding, ' s')],
+  ['stuck episodes detected', m => m.stuck_detected + ' (' + f1(m.seconds_escaping) + ' s escaping)', 'stuck'],
+  ['floor readings', m => f1(m.floor_readings), 'floor'],
+  ['commanded distance', m => m.commanded_mm == null ? '—' : Math.round(m.commanded_mm) + ' mm'],
+  ['measured distance (notes)', m => f1(m.measured_mm, ' mm')],
+  ['  achieved / commanded', m => m.achieved_ratio == null ? '—' : m.achieved_ratio.toFixed(2)],
+  ['dead-reckoned path (task 6b)', m => m.dead_reckoned_mm == null ? '—' : Math.round(m.dead_reckoned_mm) + ' mm'],
+  ['heading drift', m => m.drift_deg_per_m == null ? '—' :
+     (m.drift_deg_per_m >= 0 ? '+' : '') + m.drift_deg_per_m.toFixed(1) + ' °/m over ' + (m.straight_mm / 1000).toFixed(1) + ' m straight', 'drift'],
+  ['turns in place', m => !m.turns.length ? '0' : m.turns.length + ': ' +
+     m.turns.slice(0, 4).map(t => (t.change >= 0 ? '+' : '') + Math.round(t.change) + '° in ' + t.seconds.toFixed(1) + ' s').join(', ') +
+     (m.turns.length > 4 ? ' …' : ''), 'turns'],
+  ['pitch swing per gait cycle (median / max)', m => f1(m.pitch_swing_median) + ' / ' + f1(m.pitch_swing_max) + ' ° over ' + m.gait_cycles + ' cycles', 'swing'],
+  ['roll swing per gait cycle (median / max)', m => f1(m.roll_swing_median) + ' / ' + f1(m.roll_swing_max) + ' °'],
+  ['nose lowest at gait step', m => f1(m.nose_lowest_step)],
+  ['bus volts first / min / last', m => m.volts_min == null ? '—' :
+     m.volts_first.toFixed(1) + ' / ' + m.volts_min.toFixed(1) + ' / ' + m.volts_last.toFixed(1), 'volts'],
+  ['snags (notes)', m => f1(m.snags)],
+  ['stuck episodes (notes)', m => f1(m.stuck)],
+  ['interventions (notes)', m => f1(m.interventions)],
+  ['completed (notes)', m => m.completed == null ? '—' : m.completed ? 'yes' : 'no'],
+];
+
+// Any robot's figures, from what every robot logs (cycle-log-format.md): the run's health, how it
+// spent its time, the reflexes ('dec'), the goal engine's events, and for a simulated run how far
+// the estimate was from the truth and what the body hit.
+function genericMetrics(r) {
+  const c = r.cycles, h = r.header || {}, real = r.kind === 'cycle', budget = h.cycle_ms || 50;
+  const m = { real, generic: true, links: {}, robot: r.robot, mission: h.mission || [...new Set(r.missionSpans.map(s => s.name))].join(', ') || null,
+              cat: h.cat || null, start: h.start || null };
+  if (!m.start) { const w = r.wall(r.t0); m.start = w != null ? fmtDate(w) + 'T' + fmtWall(w) : null; }
+  const endMs = r.end ? r.end.ms : (c.length ? c[c.length - 1].ms : h.ms);
+  m.seconds = h.ms != null && endMs != null ? (endMs - h.ms) / 1000 : (r.t1 - r.t0) / 1000;
+  m.cycles = real ? c.length : null;
+  m.skipped = 0;
+  for (let i = 1; i < c.length; i++) if (c[i].n != null && c[i - 1].n != null) m.skipped += Math.max(0, c[i].n - c[i - 1].n - 1);
+  m.dropped = r.end ? r.end.dropped : null;
+  m.ended_cleanly = !!r.end;
+  m.running = !!(r.src && r.src === live.cur && live.es && !r.end);
+  m.result = r.end ? (r.end.result || null) : null;
+  m.end_reason = r.end ? (r.end.reason || null) : null;
+  let maxDt = null, maxDtI = -1, sumDt = 0, run = 0, paused = 0;
+  const dec = {}, decFirst = {};
+  for (let i = 1; i < c.length; i++) {
+    const d = c[i].ms - c[i - 1].ms;
+    sumDt += d;
+    if (maxDt == null || d > maxDt) { maxDt = d; maxDtI = i; }
+    if (c[i].run === true) run += d; else if (c[i].run === false) paused += d;
+    if (c[i].dec) { dec[c[i].dec] = (dec[c[i].dec] || 0) + d; if (decFirst[c[i].dec] == null) decFirst[c[i].dec] = i; }
+  }
+  m.cycle_ms_mean = real && c.length > 1 ? sumDt / (c.length - 1) : null;
+  m.cycle_ms_max = real ? maxDt : null;
+  if (real && maxDtI > 0) m.links.cycle_ms = { cyc: maxDtI };
+  m.cycle_budget_ms = budget;
+  m.seconds_running = c.some(x => x.run != null) ? run / 1000 : null;
+  m.seconds_paused = c.some(x => x.run != null) ? paused / 1000 : null;
+  m.reflexes = Object.keys(dec).sort((a, b) => dec[b] - dec[a]).map(k => ({ name: k, seconds: dec[k] / 1000, cycle: decFirst[k] }));
+  if (m.reflexes.length) m.links.reflexes = { cyc: m.reflexes[0].cycle };
+  const evIdx = pred => r.events.map((e, i) => (e.origin !== 'viewer analysis' && pred(e)) ? i : -1).filter(i => i >= 0);
+  const errs = evIdx(e => e.kind === 'error');
+  m.error_events = errs.length;
+  if (errs.length) m.links.errors = { ev: errs[0] };
+  const started = evIdx(e => e.src === 'Engine' && /^Start /.test(e.msg));
+  const failed = evIdx(e => e.src === 'Engine' && /^Failed /.test(e.msg));
+  const abandoned = evIdx(e => e.src === 'Engine' && /^Abandoned /.test(e.msg));
+  const signals = evIdx(e => e.src === 'Engine' && /^Signal/.test(e.msg));
+  m.goals_started = started.length; m.goals_failed = failed.length; m.goals_abandoned = abandoned.length; m.signals = signals.length;
+  if (failed.length) m.links.failed = { ev: failed[0] };
+  if (abandoned.length) m.links.abandoned = { ev: abandoned[0] };
+  if (signals.length) m.links.signals = { ev: signals[0] };
+  if (started.length) m.links.goals = { ev: started[0] };
+  const pathLen = get => { let t = 0, any = false; for (let i = 1; i < c.length; i++) { const a = get(c[i - 1]), b = get(c[i]); if (a && b) { any = true; t += Math.hypot(b[0] - a[0], b[1] - a[1]); } } return any ? t : null; };
+  m.estimated_mm = pathLen(x => x.pos);
+  m.true_mm = pathLen(x => x.true);
+  // The estimate against the truth (a simulated run): both start at the same place.
+  const first = c.find(x => x.pos && x.true);
+  if (first) {
+    const off = [first.true[0] - first.pos[0], first.true[1] - first.pos[1]];
+    let worst = 0, worstI = -1, last = null;
+    c.forEach((x, i) => { if (!x.pos || !x.true) return; const e = Math.hypot(x.true[0] - x.pos[0] - off[0], x.true[1] - x.pos[1] - off[1]); last = e; if (e > worst) { worst = e; worstI = i; } });
+    m.pos_error_max = worst; m.pos_error_end = last;
+    if (worstI >= 0) m.links.pos_error = { cyc: worstI };
+  } else m.pos_error_max = m.pos_error_end = null;
+  const bumps = c.map((x, i) => x.bump ? i : -1).filter(i => i >= 0);
+  m.bumps = c.some(x => x.true) ? bumps.length : null;
+  if (bumps.length) m.links.bumps = { cyc: bumps[0] };
+  const vs = r.volts.map(v => v.v);
+  m.volts_first = vs.length ? vs[0] : null; m.volts_min = vs.length ? Math.min(...vs) : null; m.volts_last = vs.length ? vs[vs.length - 1] : null;
+  for (const k of ['interventions', 'completed', 'comment']) m[k] = (r.notes || {})[k] != null ? r.notes[k] : null;
+  m.health = genericHealth(m);
+  m.verdict = runVerdict(m.health);
+  return m;
+}
+
+function genericHealth(m) {
+  const h = {};
+  const flag = (label, level, why) => { if (!h[label] || (h[label][0] === 'warn' && level === 'bad')) h[label] = [level, why]; };
+  const budget = m.cycle_budget_ms, cyc = 'cycles (skipped, dropped)';
+  if (m.dropped) flag(cyc, 'bad', m.dropped + ' records dropped');
+  if (m.skipped) flag(cyc, 'warn', m.skipped + ' cycles skipped');
+  if (m.real && !m.ended_cleanly && !m.running) flag(cyc, 'warn', 'no end record');
+  if (m.cycle_ms_max != null && m.cycle_ms_max > 5 * budget) flag('cycle interval mean / max', 'bad', 'a ' + m.cycle_ms_max + ' ms gap');
+  else if (m.cycle_ms_max != null && m.cycle_ms_max > 2 * budget) flag('cycle interval mean / max', 'warn', 'a ' + m.cycle_ms_max + ' ms gap');
+  if (m.error_events) flag('error events', 'warn', m.error_events + ' errors, warnings or failed goals');
+  if (m.goals_failed) flag('goals started (failed, abandoned)', 'warn', m.goals_failed + ' goal' + (m.goals_failed > 1 ? 's' : '') + ' failed');
+  if (m.result && !/succeeded/i.test(m.result)) flag('result', 'warn', 'result: ' + m.result);
+  if (m.bumps) flag('bumps (sim)', 'warn', m.bumps + ' bump' + (m.bumps > 1 ? 's' : ''));
+  if (m.pos_error_max != null && m.pos_error_max > 5000) flag('estimate off the truth, max / end (sim)', 'bad', 'estimate ' + (m.pos_error_max / 1000).toFixed(1) + ' m off');
+  else if (m.pos_error_max != null && m.pos_error_max > 2500) flag('estimate off the truth, max / end (sim)', 'warn', 'estimate ' + (m.pos_error_max / 1000).toFixed(1) + ' m off');
+  if (m.interventions) flag('interventions (notes)', 'warn', m.interventions + ' interventions');
+  if (m.completed === false) flag('completed (notes)', 'bad', 'not completed');
+  return h;
+}
+
+const metres = v => v == null ? '—' : (v / 1000).toFixed(1) + ' m';
+const GENERIC_ROWS = [
+  ['robot', m => m.robot || '—'],
+  ['mission', m => (m.mission || '—') + (m.cat ? ' (' + m.cat + ')' : '')],
+  ['start', m => (m.start || '—').replace('T', ' ')],
+  ['length', m => f1(m.seconds, ' s')],
+  ['running / paused', m => m.seconds_running == null ? '—' : f1(m.seconds_running, ' s') + ' / ' + f1(m.seconds_paused, ' s')],
+  ['result', m => m.result || (m.running ? 'running' : '—')],
+  ['ended', m => m.end_reason || '—'],
+  ['cycles (skipped, dropped)', m => m.cycles == null ? '— (text log)' :
+     m.cycles + ' (' + m.skipped + ', ' + (m.ended_cleanly ? m.dropped : m.running ? 'running' : 'no end record') + ')'],
+  ['cycle interval mean / max', m => m.cycle_ms_mean == null ? '—' : f1(m.cycle_ms_mean) + ' / ' + f1(m.cycle_ms_max) + ' ms', 'cycle_ms'],
+  ['error events', m => String(m.error_events), 'errors'],
+  ['goals started (failed, abandoned)', m => m.goals_started + ' (' + m.goals_failed + ', ' + m.goals_abandoned + ')', 'failed'],
+  ['signals (interrupts)', m => String(m.signals), 'signals'],
+  ['reflexes in control', m => !m.reflexes.length ? 'none' : m.reflexes.map(x => x.name + ' ' + x.seconds.toFixed(1) + ' s').join(', '), 'reflexes'],
+  ['estimated path', m => metres(m.estimated_mm)],
+  ['true path (sim)', m => metres(m.true_mm)],
+  ['estimate off the truth, max / end (sim)', m => m.pos_error_max == null ? '—' : metres(m.pos_error_max) + ' / ' + metres(m.pos_error_end), 'pos_error'],
+  ['bumps (sim)', m => f1(m.bumps), 'bumps'],
+  ['volts first / min / last', m => m.volts_min == null ? '—' : m.volts_first.toFixed(1) + ' / ' + m.volts_min.toFixed(1) + ' / ' + m.volts_last.toFixed(1)],
+  ['interventions (notes)', m => f1(m.interventions)],
+  ['completed (notes)', m => m.completed == null ? '—' : m.completed ? 'yes' : 'no'],
+];
+
+// [{label, value, link, level, why}] for the summary panel and the comparison
+function runFigures(r) {
+  const m = runMetrics(r);
+  return (m.generic ? GENERIC_ROWS : METRIC_ROWS).map(([label, fmt, key]) => {
+    const h = m.health[label];
+    return { label, value: fmt(m), link: key ? m.links[key] || null : null, level: h ? h[0] : null, why: h ? h[1] : null };
+  });
+}
+
+// --- loading and merging -----------------------------------------------------
+
+const loaded = { cycleRuns: [], textRuns: [], files: [], notes: {} };   // notes: run file name without .jsonl -> its .notes.json
+let runs = [];
+
+function cycleRunObject(cr, used) {
+    const cyc = cr.cycles;
+    const h = cr.header;
+    const startMs = h ? h.ms : (cyc[0] ? cyc[0].ms : (cr.events[0] || {}).ms);
+    const endMs = cr.end ? cr.end.ms : (cyc.length ? cyc[cyc.length - 1].ms : startMs);
+    const date = h && h.start ? h.start.slice(0, 10) : null;
+    let wallOffset = h && h.start ? Date.parse(h.start + 'Z') - h.ms : null;
+    // A matching text log run: same date, its millis cover the cycle log's.
+    let events = cr.events.slice();
+    const files = [cr.file];
+    for (const tr of loaded.textRuns) {
+      if (date && tr.date !== date) continue;
+      const evs = tr.events;
+      if (!evs.length) continue;
+      const a = evs[0].ms, b = evs[evs.length - 1].ms;
+      if (b < startMs || a > endMs) continue;
+      // The shared controller logs "Mission <name> started" as its run begins: a text run without
+      // that line at the header's time is another run (a simulator's clock starts at 0 every run).
+      if (h && h.version >= 2 && h.mission && !evs.some(e => Math.abs(e.ms - h.ms) <= 200 && e.msg.startsWith('Mission ' + h.mission + ' started'))) continue;
+      used.add(tr);
+      files.push(tr.file);
+      if (wallOffset == null) wallOffset = tr.wallOffset;
+      // Text lines from just before and after the run give context (standing, lying down).
+      const seen = new Set(events.map(e => e.ms + '|' + e.src + '|' + e.msg));
+      for (const e of evs) {
+        if (e.ms < startMs - 15000 || e.ms > endMs + 15000) continue;
+        const key = e.ms + '|' + e.src + '|' + e.msg;
+        if (seen.has(key)) { if (e.extra) { const m = events.find(x => x.ms + '|' + x.src + '|' + x.msg === key); if (m) m.extra = e.extra; } continue; }
+        events.push(Object.assign({}, e));
+      }
+    }
+    const title = (cr.live && !cr.end ? '● LIVE ' : '') + (h ? (h.mission || h.navigator) : 'run') + ' · ' +
+                  (h && h.start ? h.start.replace('T', ' ') : cr.file);
+    const r = new Run({ title, kind: 'cycle', header: h, cycles: cyc.slice(), events, end: cr.end, wallOffset, files, pseudo: null });
+    r.src = cr;
+    r.notes = loaded.notes[String(cr.file).replace(/\.jsonl$/i, '')] || {};
+    return r;
+}
+
+function buildRunList() {
+  const list = [];
+  const used = new Set();
+  for (const cr of loaded.cycleRuns) list.push(cycleRunObject(cr, used));
+  for (const tr of loaded.textRuns) {
+    if (!tr.events.length && !tr.pseudo.length) continue;
+    const missions = [...new Set(tr.events.map(e => (/^Starting mission: (.+)$/.exec(e.msg) || /^Mission (.+) started/.exec(e.msg) || [])[1]).filter(Boolean))];
+    const first = tr.first;
+    const title = 'text · ' + fmtDate(first.wall) + ' ' + fmtWall(first.wall) + ' (line ' + first.line + ') · ' +
+                  (missions.length ? missions.join(', ') : 'no mission') + (used.has(tr) ? ' (also in a cycle log)' : '');
+    const run = new Run({ title, kind: 'text', header: null, cycles: tr.pseudo, events: tr.events.map(e => Object.assign({}, e)),
+                          end: null, wallOffset: tr.wallOffset, files: [tr.file], pseudo: true });
+    list.push(run);
+  }
+  // Cycle-log runs first, by start time; then text runs in file order (the Pi's clock could
+  // restart at the same time on every boot, so their wall times don't sort).
+  const cyc = list.filter(r => r.kind === 'cycle').sort((a, b) => (a.wall(a.t0) || 0) - (b.wall(b.t0) || 0));
+  return cyc.concat(list.filter(r => r.kind !== 'cycle'));
+}
+
+function runLabel(r) { return MARK[runMetrics(r).verdict[0]] + ' ' + r.title + ' · ' + fmtDur(r.t1 - r.t0) + (r.kind === 'cycle' ? ' · ' + r.cycles.length + ' cycles' : ''); }
+function fillRunMenu() {
+  const sel = document.getElementById('runSelect');
+  sel.innerHTML = '';
+  runs.forEach((r, i) => {
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = runLabel(r);
+    sel.appendChild(o);
+  });
+  if (run && runs.includes(run)) sel.value = runs.indexOf(run);
+}
+
+async function loadFiles(fileList) {
+  const notes = [];
+  for (const f of fileList) {
+    const text = await f.text();
+    if (/\.notes\.json$/i.test(f.name)) {   // hand-entered figures for a run (see python/roz/analyse.py)
+      try { loaded.notes[f.name.replace(/\.notes\.json$/i, '')] = JSON.parse(text); notes.push(f.name + ': notes'); }
+      catch (e) { notes.push(f.name + ': not valid JSON'); }
+      loaded.files.push(f.name);
+      continue;
+    }
+    const isCycle = /\.jsonl?$/i.test(f.name) || /^\s*\{/.test(text.slice(0, 200));
+    if (isCycle) {
+      const r = parseCycleLog(text, f.name);
+      loaded.cycleRuns.push(...r.runs);
+      notes.push(f.name + ': ' + r.runs.length + ' run' + (r.runs.length === 1 ? '' : 's') + (r.bad ? ', ' + r.bad + ' bad lines' : ''));
+    } else {
+      const r = parseTextLog(text, f.name);
+      loaded.textRuns.push(...r.runs);
+      notes.push(f.name + ': ' + r.lines + ' lines, ' + r.runs.length + ' runs' + (r.bad ? ', ' + r.bad + ' unparsed' : ''));
+    }
+    loaded.files.push(f.name);
+  }
+  runs = buildRunList();
+  fillRunMenu();
+  document.getElementById('status').textContent = notes.join('; ');
+  // Show the newest cycle-log run if there is one, else the first text run with a mission.
+  let pick = runs.findIndex(r => r.kind === 'cycle' && r.files.some(f => fileList[0] && f === fileList[0].name));
+  if (pick < 0) pick = runs.findIndex(r => r.kind === 'cycle');
+  if (pick < 0) pick = runs.findIndex(r => r.missionSpans.length);
+  if (pick < 0) pick = 0;
+  if (runs.length) { document.getElementById('runSelect').value = pick; selectRun(runs[pick]); }
+}
+
+// =============================================================================
+//   Lanes
+// =============================================================================
+
+const ROW_SEC = 22, ROW_SUB = 16, ROW_GAP = 18;
+let run = null;
+let rows = [], rowTop = new Float64Array(1), totalH = 0;
+let expanded = new Set();
+let selected = null;   // {t, s, i|e}
+let lanes = [];
+
+function xOf(v, lo, hi, x, w) {
+  const p = 3;
+  return x + p + (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (w - 2 * p);
+}
+
+// A row's time window, for drawing spans proportionally down the row.
+function rowWindow(r) {
+  if (r.t === 's') return [run.t0 + r.s * 1000, run.t0 + (r.s + 1) * 1000];
+  if (r.t === 'g') return [run.t0 + r.s * 1000, run.t0 + (r.s1 + 1) * 1000];
+  if (r.t === 'c') {
+    const c = run.cycles, ms = c[r.i].ms;
+    // a cycle covers the time since the previous cycle (its events were logged then)
+    const prev = r.i > 0 ? c[r.i - 1].ms : ms - 20;
+    return [Math.max(prev, ms - 100), ms];
+  }
+  const ms = run.events[r.e].ms;
+  return [ms, ms + 1];
+}
+
+function drawSpans(ctx, spans, x, y, w, h, win, labelRows) {
+  const [a, b] = win;
+  for (let i = lowerBoundSpan(spans, a); i < spans.length && spans[i].ms0 < b; i++) {
+    const sp = spans[i];
+    if (sp.ms1 <= a) continue;
+    const y0 = y + Math.max(0, (sp.ms0 - a) / (b - a)) * h;
+    const y1 = y + Math.min(1, (sp.ms1 - a) / (b - a)) * h;
+    ctx.fillStyle = hashColor(sp.name);
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(x + 2, y0, w - 4, Math.max(1, y1 - y0));
+    ctx.globalAlpha = 1;
+    if (labelRows && sp.ms0 >= a && sp.ms0 < b) labelRows.push({ y: y0, name: sp.name, x, w });
+  }
+}
+function lowerBoundSpan(spans, ms) {
+  let lo = 0, hi = spans.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (spans[mid].ms1 <= ms) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+function spanAt(spans, ms) {
+  const i = lowerBoundSpan(spans, ms);
+  return i < spans.length && spans[i].ms0 <= ms ? spans[i] : null;
+}
+
+// A min/max band (second rows) or a point with a line to the next cycle (cycle rows).
+function drawSignal(ctx, r, x, y, w, h, o) {
+  const lo = o.lo, hi = o.hi;
+  if (r.t === 's') {
+    const st = o.circ ? run.circStat(o.id, r.s, o.get) : run.stat(o.id, r.s, o.get);
+    if (!st) return;
+    const color = o.colorFor ? o.colorFor(st) : o.color;
+    ctx.fillStyle = color;
+    if (o.circ) {
+      let a = st[0], b = st[1];
+      const off = Math.floor(a / 360) * 360;
+      a -= off; b -= off;
+      bandSeg(ctx, a, Math.min(b, 360), lo, hi, x, y, w, h);
+      if (b > 360) bandSeg(ctx, 0, b - 360, lo, hi, x, y, w, h);
+    } else {
+      bandSeg(ctx, st[0], st[1], lo, hi, x, y, w, h);
+    }
+  } else if (r.t === 'c') {
+    const c = run.cycles[r.i];
+    const v = o.get(c);
+    if (v == null || isNaN(v)) return;
+    const px = xOf(o.circ ? ((v % 360) + 360) % 360 : v, lo, hi, x, w);
+    const next = rows[r.idx + 1];
+    if (next && next.t === 'c' && next.i === r.i + 1) {
+      const nv = o.get(run.cycles[next.i]);
+      if (nv != null && !isNaN(nv) && !(o.circ && Math.abs(nv - v) > 180)) {
+        ctx.strokeStyle = o.color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(px, y + h / 2);
+        ctx.lineTo(xOf(o.circ ? ((nv % 360) + 360) % 360 : nv, lo, hi, x, w), y + h + ROW_SUB / 2);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = o.colorFor ? o.colorFor([v, v]) : o.color;
+    ctx.beginPath();
+    ctx.arc(px, y + h / 2, 2.2, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+function bandSeg(ctx, a, b, lo, hi, x, y, w, h) {
+  const x0 = xOf(a, lo, hi, x, w), x1 = xOf(b, lo, hi, x, w);
+  ctx.fillRect(x0, y + 5, Math.max(2, x1 - x0), h - 10);
+}
+
+function vline(ctx, v, lo, hi, x, w, y, h, color, dash) {
+  const px = Math.round(xOf(v, lo, hi, x, w)) + 0.5;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.setLineDash(dash || []);
+  ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px, y + h); ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function makeLanes(r) {
+  const L = [];
+  const th = r.thresholds;
+  L.push({
+    id: 'time', title: 'time', w: 118, fixed: true,
+    draw(ctx, row, x, y, w, h) {
+      ctx.fillStyle = row.t === 's' ? '#1f2328' : '#6b7178';
+      ctx.font = (row.t === 's' ? '12px ' : '11px ') + 'ui-monospace, Menlo, Consolas, monospace';
+      ctx.textBaseline = 'middle';
+      if (row.t === 's') {
+        const tri = expanded.has(row.s) ? '▾' : '▸';
+        const wall = r.wall(r.t0 + row.s * 1000);
+        ctx.fillText(tri + ' ' + (wall != null ? fmtWall(wall) : '') + '  +' + row.s, x + 4, y + h / 2);
+      } else if (row.t === 'c') {
+        const c = r.cycles[row.i];
+        const off = c.ms - (r.t0 + row.s * 1000);
+        ctx.fillText('   .' + pad(off, 3) + (c.n != null ? ' #' + c.n : '') + (c.step != null ? ' s' + c.step : ''), x + 4, y + h / 2);
+      } else if (row.t === 'e') {
+        const off = r.events[row.e].ms - (r.t0 + row.s * 1000);
+        ctx.fillText('   .' + pad(off, 3), x + 4, y + h / 2);
+      } else if (row.t === 'g') {
+        ctx.fillText('  ⋮ +' + row.s + '…' + row.s1, x + 4, y + h / 2);
+      }
+    },
+    tip(row) {
+      if (row.t === 'c') { const c = r.cycles[row.i]; return 'ms ' + c.ms + '  ' + fmtWall(r.wall(c.ms), true); }
+      if (row.t === 'g') return fmtDur((row.s1 - row.s + 1) * 1000) + ' with nothing logged';
+      return null;
+    },
+  });
+  if (r.missionSpans.length) L.push({
+    id: 'mission', title: 'mis', w: 14, fixed: true,
+    draw(ctx, row, x, y, w, h) { drawSpans(ctx, r.missionSpans, x, y, w, h, rowWindow(row)); },
+    tip(row) { const sp = spanAt(r.missionSpans, rowWindow(row)[0]); return sp ? 'Mission: ' + sp.name : null; },
+  });
+  L.push({
+    id: 'nav', title: 'navigator state', w: 128, fixed: true, labels: true,
+    draw(ctx, row, x, y, w, h, labels) { drawSpans(ctx, r.navSpans, x, y, 12, h, rowWindow(row), labels); },
+    tip(row) {
+      const win = rowWindow(row);
+      const names = r.navSpans.filter(sp => sp.ms0 < win[1] && sp.ms1 > win[0]).map(sp => sp.name);
+      return names.length ? names.join(' → ') : null;
+    },
+  });
+  if (r.has(c => c.dec !== undefined ? 0 : null)) L.push({
+    id: 'dec', title: 'dec', w: 16, fixed: true,
+    draw(ctx, row, x, y, w, h) {
+      const DC = { front: getCss('--front'), 'side-left': getCss('--left'), 'side-right': getCss('--right'), stuck: getCss('--stuck'), explore: getCss('--explore') };
+      let a, b;
+      if (row.t === 's') [a, b] = r.cyclesOf(row.s); else if (row.t === 'c') { a = row.i; b = row.i + 1; } else return;
+      if (a >= b) return;
+      const [w0, w1] = rowWindow(row);
+      for (let i = a; i < b; i++) {
+        const c = r.cycles[i];
+        if (!c.dec) continue;
+        const t0 = i > 0 ? r.cycles[i - 1].ms : c.ms - 20;
+        const y0 = row.t === 's' ? y + (Math.max(t0, w0) - w0) / (w1 - w0) * h : y;
+        const y1 = row.t === 's' ? y + (c.ms - w0) / (w1 - w0) * h : y + h;
+        ctx.fillStyle = DC[c.dec] || hashColor(c.dec);
+        ctx.fillRect(x + 3, y0, w - 6, Math.max(1, y1 - y0));
+      }
+    },
+    tip(row) {
+      if (row.t === 'c') return 'decision: ' + (r.cycles[row.i].dec || 'none');
+      if (row.t !== 's') return null;
+      const [a, b] = r.cyclesOf(row.s), n = {};
+      for (let i = a; i < b; i++) { const d = r.cycles[i].dec; if (d) n[d] = (n[d] || 0) + 1; }
+      const k = Object.keys(n);
+      return k.length ? 'decisions (cycles): ' + k.map(d => d + ' ' + n[d]).join(', ') : 'no avoidance decision';
+    },
+  });
+
+  // The range lanes (rangeLanesOf): raw min-max (light) and, for Roz, the 5-sample average
+  // (dark), with the lane's marks (the first is the trigger: orange or red under it).
+  r.rangeLanes.forEach((lane, i) => {
+    const getRaw = c => r.laneRange(lane, c, false), getAvg = lane.avg ? (c => r.laneRange(lane, c, true)) : null;
+    if (!r.has(getRaw) && !(getAvg && r.has(getAvg))) return;
+    const name = lane.title, RLO = lane.lo, RHI = lane.hi;
+    const trig = lane.marks.length ? lane.marks[0] : -Infinity, clear = lane.marks[1];
+    L.push({
+      id: 'rng' + i, title: name + ' mm', w: 74, scale: [RLO, RHI], marks: lane.marks,
+      bg(ctx, x, y, w, h) {
+        if (lane.marks.length) vline(ctx, trig, RLO, RHI, x, w, y, h, 'rgba(214,69,69,.55)', [3, 3]);
+        for (const m of lane.marks.slice(1)) vline(ctx, m, RLO, RHI, x, w, y, h, 'rgba(120,120,120,.35)', [2, 4]);
+      },
+      draw(ctx, row, x, y, w, h) {
+        drawSignal(ctx, row, x, y, w, h, { id: 'raw' + i, get: getRaw, lo: RLO, hi: RHI,
+          color: row.t === 's' ? 'rgba(90,140,200,.35)' : '#9dbbe0',
+          colorFor: st => st[0] < trig ? (row.t === 's' ? 'rgba(224,138,30,.55)' : '#e08a1e') : (row.t === 's' ? 'rgba(90,140,200,.35)' : '#9dbbe0') });
+        if (getAvg) drawSignal(ctx, row, x, y + (row.t === 's' ? 3 : 0), w, h - (row.t === 's' ? 6 : 0), { id: 'avg' + i, get: getAvg, lo: RLO, hi: RHI,
+          color: '#2b5b9a', colorFor: st => st[0] < trig ? '#d64545' : '#2b5b9a' });
+      },
+      tip(row) {
+        const mark = lane.marks.length ? '   (trigger ' + trig + ')' : '';
+        if (row.t === 's') {
+          const a = r.stat('raw' + i, row.s, getRaw), b = getAvg ? r.stat('avg' + i, row.s, getAvg) : null;
+          return name + (getAvg ? ' raw ' : ' ') + (a ? a[0] + '–' + a[1] : '—') + (getAvg ? '   avg ' + (b ? b[0] + '–' + b[1] : '—') : '') + mark;
+        }
+        if (row.t === 'c') { const c = r.cycles[row.i], v = getRaw(c); return name + (getAvg ? ' raw ' + v + '   avg ' + getAvg(c) : ' ' + (v == null ? 'clear' : v)); }
+        return null;
+      },
+    });
+  });
+
+  const sig = (id, title, w, get, lo, hi, color, extra) => {
+    if (!r.has(get)) return;
+    L.push(Object.assign({
+      id, title, w, scale: [lo, hi],
+      draw(ctx, row, x, y, ww, h) { drawSignal(ctx, row, x, y, ww, h, Object.assign({ id, get, lo, hi, color }, extra || {})); },
+      tip(row) {
+        const f = extra && extra.fmt || (v => v);
+        if (row.t === 's') {
+          const st = extra && extra.circ ? r.circStat(id, row.s, get) : r.stat(id, row.s, get);
+          if (!st) return null;
+          const norm = v => extra && extra.circ ? ((Math.round(v) % 360) + 360) % 360 : v;
+          return title + ' ' + f(norm(st[0])) + (st[0] !== st[1] ? '–' + f(norm(st[1])) : '');
+        }
+        if (row.t === 'c') { const v = get(r.cycles[row.i]); return v == null ? null : title + ' ' + f(v); }
+        return null;
+      },
+    }, extra && extra.lane || {}));
+  };
+  r.signals.forEach((g, i) => {
+    const lo = g.lo != null ? g.lo : 0, hi = g.hi != null ? g.hi : 1;
+    const extra = { circ: !!g.circ };
+    if (g.places != null) extra.fmt = v => Number(v).toFixed(g.places);
+    if (g.zero) extra.lane = { bg(ctx, x, y, w, h) { vline(ctx, 0, lo, hi, x, w, y, h, '#ddd'); } };
+    sig(g.key, g.title || g.key, g.w || 60, c => { const v = c[g.key]; return typeof v === 'number' ? v : null; }, lo, hi,
+        g.color || SIGNAL_COLORS[i % SIGNAL_COLORS.length], extra);
+  });
+  const VS = voltScale(r), VLO = VS.lo, VHI = VS.hi, VLOW = VS.low;
+  if (r.volts.length) L.push({
+    id: 'volts', title: 'volts', w: 52, scale: [VLO, VHI],
+    bg(ctx, x, y, w, h) { if (VLOW != null) vline(ctx, VLOW, VLO, VHI, x, w, y, h, 'rgba(214,69,69,.45)', [3, 3]); },
+    draw(ctx, row, x, y, w, h) {
+      let st = null;
+      if (row.t === 's') st = r.secVolts[row.s];
+      else if (row.t === 'c' || row.t === 'e') {
+        const [a, b] = rowWindow(row);
+        for (const v of r.volts) if (v.ms >= a - (row.t === 'c' ? 0 : 0) && v.ms <= b) st = [v.v, v.v];
+      }
+      if (!st) return;
+      ctx.fillStyle = VLOW != null && st[0] < VLOW ? '#d64545' : '#55606b';
+      const px = xOf(st[0], VLO, VHI, x, w);
+      ctx.beginPath(); ctx.arc(px, y + h / 2, 3, 0, 2 * Math.PI); ctx.fill();
+      if (st[1] !== st[0]) { const p2 = xOf(st[1], VLO, VHI, x, w); ctx.fillRect(px, y + h / 2 - 1, p2 - px, 2); }
+    },
+    tip(row) {
+      const st = row.t === 's' ? r.secVolts[row.s] : null;
+      return st ? 'bus ' + st[0].toFixed(1) + (st[1] !== st[0] ? '–' + st[1].toFixed(1) : '') + ' V' + (VLOW != null ? ' (low under ' + VLOW + ')' : '') : null;
+    },
+  });
+  L.push({
+    id: 'events', title: 'events', w: 0, flex: true,
+    draw(ctx, row, x, y, w, h) {
+      let idxs = [];
+      if (row.t === 's') idxs = r.secEv[row.s] || [];
+      else if (row.t === 'c') idxs = eventsOfCycle(row.i);
+      else if (row.t === 'e') idxs = [row.e];
+      else return;
+      if (row.t === 's') {
+        const [a, b] = r.cyclesOf(row.s);
+        let fails = 0;
+        for (let i = a; i < b; i++) if (r.cycles[i].head_ok === false) fails++;
+        if (fails) idxs = idxs.concat([{ fake: 'head read failed ×' + fails }]);
+      } else if (row.t === 'c' && r.cycles[row.i].head_ok === false) idxs = idxs.concat([{ fake: 'head read failed' }]);
+      if (!idxs.length) return;
+      const evs = idxs.map(i => typeof i === 'number' ? r.events[i] : { kind: 'error', msg: i.fake, src: '' });
+      const shown = row.t === 's' ? evs.filter(e => e.kind !== 'volts') : evs;
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      // dots, one per event, then the most telling message
+      let px = x + 4;
+      for (const e of shown.slice(0, 12)) {
+        ctx.fillStyle = KIND_COLOR[e.kind];
+        ctx.beginPath(); ctx.arc(px + 3, y + h / 2, 3, 0, 2 * Math.PI); ctx.fill();
+        px += 8;
+      }
+      if (shown.length > 12) px += 4;
+      const pick = shown.slice().sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind])[0];
+      if (!pick) return;
+      let text = (pick.src && pick.kind !== 'avoid' ? pick.src + ': ' : '') + pick.msg + (pick.extra ? '  [+' + pick.extra.length + ' lines]' : '');
+      if (row.t !== 's' && shown.length > 1) text = shown.map(e => e.msg).join('  ·  ');
+      else if (shown.length > 1) text += '   (+' + (shown.length - 1) + ')';
+      ctx.fillStyle = pick.kind === 'error' ? KIND_COLOR.error : pick.kind === 'state' || pick.kind === 'volts' ? '#55606b' : '#1f2328';
+      ctx.save();
+      ctx.beginPath(); ctx.rect(px + 4, y, x + w - px - 8, h); ctx.clip();
+      ctx.fillText(text, px + 6, y + h / 2);
+      ctx.restore();
+    },
+    tip(row) {
+      let idxs = [];
+      if (row.t === 's') idxs = r.secEv[row.s] || [];
+      else if (row.t === 'c') idxs = eventsOfCycle(row.i);
+      else if (row.t === 'e') idxs = [row.e];
+      if (!idxs.length) return null;
+      const lines = idxs.slice(0, 25).map(i => { const e = r.events[i]; return fmtWall(r.wall(e.ms), true) + '  ' + e.src + ': ' + e.msg; });
+      if (idxs.length > 25) lines.push('… ' + (idxs.length - 25) + ' more');
+      return lines.join('\n');
+    },
+  });
+  // Compact (for a tablet): only what Roz is doing and what it said. Every reading is still in the detail panel.
+  if (document.getElementById('compact').checked) return L.filter(l => COMPACT_LANES.has(l.id));
+  return L;
+}
+const COMPACT_LANES = new Set(['time', 'mission', 'nav', 'dec', 'events']);
+
+function voltScale(r) {
+  const h = r.header || {};
+  if (h.volts) return { lo: h.volts.lo, hi: h.volts.hi, low: h.volts.low };
+  if (r.roz) return { lo: 9, hi: 13, low: 9.6 };
+  const vs = r.volts.map(v => v.v);
+  return vs.length ? { lo: Math.floor(Math.min(...vs) - 0.5), hi: Math.ceil(Math.max(...vs) + 0.5), low: null } : { lo: 0, hi: 1, low: null };
+}
+
+const cssCache = {};
+function getCss(name) { return cssCache[name] || (cssCache[name] = getComputedStyle(document.documentElement).getPropertyValue(name).trim()); }
+
+let cycleEvents = null;   // cycle index -> [event indexes]
+function buildCycleEvents() {
+  cycleEvents = new Map();
+  run.events.forEach((e, idx) => { if (e.cycle >= 0) { const l = cycleEvents.get(e.cycle); if (l) l.push(idx); else cycleEvents.set(e.cycle, [idx]); } });
+}
+function eventsOfCycle(i) { return cycleEvents.get(i) || []; }
+
+// =============================================================================
+//   Rows, layout, drawing
+// =============================================================================
+
+const canvas = document.getElementById('canvas');
+const headCanvas = document.getElementById('lanehead');
+const scroller = document.getElementById('scroller');
+const spacer = document.getElementById('spacer');
+const viewport = document.getElementById('viewport');
+const HEAD_H = 34;
+
+function selectRun(r) {
+  stopReplay();
+  run = r;
+  // Roz's own controls (phantom suspects, nose-down pitch) only for Roz's runs.
+  document.querySelectorAll('.rozOnly').forEach(e => { e.style.display = r && r.roz ? '' : 'none'; });
+  if (r) { const n = r.robot.charAt(0) + r.robot.slice(1).toLowerCase(); document.getElementById('appTitle').textContent = n + ' run timeline'; document.title = n + ' run timeline'; }
+  document.getElementById('replayBox').style.display =
+    r && r.kind === 'cycle' && r.cycles.length && !(r.src && r.src.live) ? '' : 'none';
+  MAP.view = null;
+  if (MAP.fitPane) MAP.fitPane(r);
+  expanded = new Set();
+  selected = null;
+  ensureAnalysis(r);
+  buildCycleEvents();
+  lanes = makeLanes(r);
+  document.getElementById('empty').style.display = 'none';
+  buildRows();
+  scroller.scrollTop = 0;
+  layout();
+  showSummary();
+  showDetail();
+}
+
+function buildRows() {
+  rows = [];
+  if (!run) return;
+  const n = run.nSec;
+  let gapStart = -1;
+  const flushGap = (end) => {
+    if (gapStart < 0) return;
+    if (end - gapStart >= 3) rows.push({ t: 'g', s: gapStart, s1: end - 1 });
+    else for (let s = gapStart; s < end; s++) rows.push({ t: 's', s });
+    gapStart = -1;
+  };
+  for (let s = 0; s < n; s++) {
+    if (run.isEmpty(s)) { if (gapStart < 0) gapStart = s; continue; }
+    flushGap(s);
+    rows.push({ t: 's', s });
+    if (expanded.has(s)) {
+      const [a, b] = run.cyclesOf(s);
+      const solo = (run.secEv[s] || []).filter(i => run.events[i].cycle < 0);
+      let j = 0;
+      for (let i = a; i < b; i++) {
+        while (j < solo.length && run.events[solo[j]].ms <= run.cycles[i].ms) rows.push({ t: 'e', s, e: solo[j++] });
+        rows.push({ t: 'c', s, i });
+      }
+      while (j < solo.length) rows.push({ t: 'e', s, e: solo[j++] });
+    }
+  }
+  flushGap(n);
+  rowTop = new Float64Array(rows.length + 1);
+  let y = 0;
+  rows.forEach((r, k) => { r.idx = k; rowTop[k] = y; y += rowH(r); });
+  rowTop[rows.length] = y;
+  totalH = y;
+  spacer.style.height = (totalH + 40) + 'px';
+}
+
+function rowH(r) { return r.t === 's' ? ROW_SEC : r.t === 'g' ? ROW_GAP : ROW_SUB; }
+function rowAtY(y) {
+  let lo = 0, hi = rows.length - 1;
+  if (hi < 0 || y < 0 || y >= totalH) return -1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (rowTop[mid] <= y) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+
+function layout() {
+  const W = scroller.clientWidth, H = viewport.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  for (const [cv, h] of [[canvas, H], [headCanvas, HEAD_H]]) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(h * dpr);
+    cv.style.width = W + 'px'; cv.style.height = h + 'px';
+  }
+  let fixedW = 0;
+  for (const l of lanes) if (!l.flex) fixedW += l.w;
+  let x = 0;
+  for (const l of lanes) {
+    l.x = x;
+    if (l.flex) l.w = Math.max(220, W - fixedW);
+    x += l.w;
+  }
+  draw();
+  drawHead();
+}
+
+function drawHead() {
+  const ctx = headCanvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, headCanvas.width, HEAD_H);
+  ctx.textBaseline = 'alphabetic';
+  for (const l of lanes) {
+    ctx.fillStyle = '#1f2328';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.save(); ctx.beginPath(); ctx.rect(l.x, 0, l.w, HEAD_H); ctx.clip();
+    ctx.fillText(l.title, l.x + 4, 14);
+    if (l.scale) {
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillStyle = '#9aa0a6';
+      ctx.fillText(String(l.scale[0]), l.x + 3, 28);
+      const hs = String(l.scale[1]);
+      ctx.fillText(hs, l.x + l.w - 3 - ctx.measureText(hs).width, 28);
+      for (const m of l.marks || []) {
+        const px = xOf(m, l.scale[0], l.scale[1], l.x, l.w);
+        ctx.fillStyle = m === (l.marks[0]) ? '#d64545' : '#8d9096';
+        ctx.fillRect(px, 20, 1, 12);
+      }
+    }
+    ctx.restore();
+    ctx.fillStyle = '#ece9e3';
+    ctx.fillRect(l.x + l.w - 1, 0, 1, HEAD_H);
+  }
+}
+
+let drawQueued = false;
+function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; draw(); }); } }
+
+function draw() {
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.width / dpr, H = canvas.height / dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  drawMap();
+  if (!run) return;
+  const top = scroller.scrollTop;
+  let k = Math.max(0, rowAtY(top));
+  const labels = [];
+  // lane backgrounds (threshold lines etc.)
+  for (const l of lanes) if (l.bg) l.bg(ctx, l.x, 0, l.w, H);
+  for (; k < rows.length && rowTop[k] < top + H; k++) {
+    const r = rows[k];
+    const y = rowTop[k] - top, h = rowH(r);
+    if (r.t !== 's') { ctx.fillStyle = r.t === 'g' ? '#f3f1ec' : 'rgba(240,238,232,.55)'; ctx.fillRect(0, y, W, h); }
+    if (isSelected(r)) { ctx.fillStyle = getCss('--sel'); ctx.fillRect(0, y, W, h); }
+    else if (hoverRow === k) { ctx.fillStyle = 'rgba(0,0,0,.035)'; ctx.fillRect(0, y, W, h); }
+    for (const l of lanes) l.draw(ctx, r, l.x, y, l.w, h, l.labels ? labels : null);
+    ctx.fillStyle = r.t === 's' ? '#ece9e3' : '#f2f0eb';
+    ctx.fillRect(0, y + h - 1, W, 1);
+  }
+  for (const l of lanes) { ctx.fillStyle = '#ece9e3'; ctx.fillRect(l.x + l.w - 1, 0, 1, H); }
+  // navigator state labels: at each span's start, plus the state in force at the top
+  const nav = lanes.find(l => l.id === 'nav');
+  if (nav && rows.length) {
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textBaseline = 'top';
+    const firstRow = rows[Math.max(0, rowAtY(top))];
+    const topSpan = firstRow ? spanAt(run.navSpans, rowWindow(firstRow)[0]) : null;
+    let minY = -1e9;
+    if (topSpan && !labels.some(L => L.y < 14)) { labels.unshift({ y: 1, name: topSpan.name }); }
+    for (const L of labels) {
+      const y = Math.max(L.y + 1, minY);
+      if (y > H) break;
+      ctx.fillStyle = '#1f2328';
+      ctx.save(); ctx.beginPath(); ctx.rect(nav.x + 14, 0, nav.w - 16, H); ctx.clip();
+      ctx.fillText(L.name, nav.x + 17, y);
+      ctx.restore();
+      minY = y + 13;
+    }
+  }
+}
+
+function isSelected(r) {
+  if (!selected) return false;
+  if (r.t !== selected.t) return false;
+  if (r.t === 's') return r.s === selected.s;
+  if (r.t === 'c') return r.i === selected.i;
+  if (r.t === 'e') return r.e === selected.e;
+  return false;
+}
+
+// =============================================================================
+//   Interaction
+// =============================================================================
+
+let hoverRow = -1;
+const tip = document.getElementById('tip');
+
+scroller.addEventListener('scroll', () => {
+  requestDraw();
+  // Live: scrolling up stops following; scrolling back to the bottom starts it again.
+  if (live.es) document.getElementById('follow').checked = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 60;
+});
+// Resize the canvases whenever the timeline area changes size (window resize, maximise,
+// the header wrapping), not only on window resize.
+new ResizeObserver(() => { if (run) layout(); }).observe(viewport);
+
+function laneAtX(x) { return lanes.find(l => x >= l.x && x < l.x + l.w); }
+function localPos(ev) {
+  const rect = scroller.getBoundingClientRect();
+  return { x: ev.clientX - rect.left, y: ev.clientY - rect.top + scroller.scrollTop };
+}
+
+scroller.addEventListener('mousemove', ev => {
+  if (!run) return;
+  const p = localPos(ev);
+  const k = rowAtY(p.y);
+  if (k !== hoverRow) { hoverRow = k; requestDraw(); }
+  const lane = laneAtX(p.x);
+  const text = k >= 0 && lane && lane.tip ? lane.tip(rows[k]) : null;
+  if (text) {
+    tip.textContent = text;
+    tip.style.display = 'block';
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - tw - 8) + 'px';
+    tip.style.top = (ev.clientY + 16) + 'px';
+  } else tip.style.display = 'none';
+});
+scroller.addEventListener('mouseleave', () => { hoverRow = -1; tip.style.display = 'none'; requestDraw(); });
+
+scroller.addEventListener('click', ev => {
+  if (!run) return;
+  const k = rowAtY(localPos(ev).y);
+  if (k < 0) return;
+  const r = rows[k];
+  if (r.t === 's') toggle(r.s, true);
+  else if (r.t === 'g') return;
+  else select(r, false);
+});
+
+function toggle(s, selectIt) {
+  if (expanded.has(s)) expanded.delete(s); else expanded.add(s);
+  const before = selected;
+  rebuildKeepingScroll(s);
+  if (selectIt) select({ t: 's', s }, false); else if (before) showDetail();
+}
+
+function rebuildKeepingScroll(anchorSec) {
+  // keep the anchor second's row where it is on screen
+  const k0 = rows.findIndex(r => r.t === 's' && r.s === anchorSec);
+  const screenY = k0 >= 0 ? rowTop[k0] - scroller.scrollTop : 0;
+  buildRows();
+  const k1 = rows.findIndex(r => r.t === 's' && r.s === anchorSec);
+  if (k1 >= 0) scroller.scrollTop = rowTop[k1] - screenY;
+  requestDraw();
+}
+
+function select(r, scrollIntoView) {
+  selected = { t: r.t, s: r.s, i: r.i, e: r.e };
+  if (scrollIntoView) {
+    const k = rows.findIndex(x => isSelected(x));
+    if (k >= 0) {
+      const y = rowTop[k], h = rowH(rows[k]), H = scroller.clientHeight;
+      if (y < scroller.scrollTop + 20 || y + h > scroller.scrollTop + H - 20) scroller.scrollTop = y - H / 3;
+    }
+  }
+  showDetail();
+  requestDraw();
+}
+
+function selectCycle(i) {
+  if (i < 0 || i >= run.cycles.length) return;
+  const s = run.sec(run.cycles[i].ms);
+  if (!expanded.has(s)) { expanded.add(s); buildRows(); }
+  select({ t: 'c', s, i }, true);
+}
+function selectEvent(idx) {
+  const e = run.events[idx];
+  if (e.cycle >= 0) return selectCycle(e.cycle);
+  const s = Math.min(run.nSec - 1, run.sec(e.ms));
+  if (!expanded.has(s)) { expanded.add(s); buildRows(); }
+  select({ t: 'e', s, e: idx }, true);
+}
+function selectSecond(s) { select({ t: 's', s }, true); }
+
+document.addEventListener('keydown', ev => {
+  if (!run || ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
+  const k = selected ? rows.findIndex(x => isSelected(x)) : -1;
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    let j = k < 0 ? Math.max(0, rowAtY(scroller.scrollTop)) : k + (ev.key === 'ArrowDown' ? 1 : -1);
+    while (j >= 0 && j < rows.length && rows[j].t === 'g') j += ev.key === 'ArrowDown' ? 1 : -1;
+    if (j >= 0 && j < rows.length) select(rows[j], true);
+  } else if ((ev.key === 'ArrowRight' || ev.key === 'ArrowLeft' || ev.key === 'Enter') && selected) {
+    ev.preventDefault();
+    const s = selected.s;
+    const want = ev.key === 'Enter' ? !expanded.has(s) : ev.key === 'ArrowRight';
+    if (want !== expanded.has(s)) {
+      if (want) expanded.add(s); else expanded.delete(s);
+      if (!want) selected = { t: 's', s };
+      rebuildKeepingScroll(s);
+      showDetail();
+    }
+  } else if (ev.key === 'Escape') {
+    if (document.getElementById('overlay').style.display === 'flex') hideOverlay();
+    else { selected = null; showDetail(); requestDraw(); }
+  }
+});
+
+document.getElementById('collapse').addEventListener('click', () => {
+  if (!run) return;
+  const s = selected ? selected.s : null;
+  expanded.clear();
+  if (selected && selected.t !== 's') selected = { t: 's', s };
+  rebuildKeepingScroll(s);
+  showDetail();
+});
+
+document.getElementById('runSelect').addEventListener('change', ev => selectRun(runs[Number(ev.target.value)]));
+document.getElementById('files').addEventListener('change', ev => { if (ev.target.files.length) loadFiles([...ev.target.files]); ev.target.value = ''; });
+
+document.getElementById('find').addEventListener('keydown', ev => {
+  if (ev.key !== 'Enter' || !run) return;
+  const q = ev.target.value.trim().toLowerCase();
+  if (!q) return;
+  jumpToEvent(e => (e.src + ': ' + e.msg).toLowerCase().includes(q), ev.shiftKey, 'event matching “' + ev.target.value + '”');
+});
+document.getElementById('nextSuspect').addEventListener('click', () => run && jumpToEvent(e => e.kind === 'suspect', false, 'suspected phantom'));
+document.getElementById('prevSuspect').addEventListener('click', () => run && jumpToEvent(e => e.kind === 'suspect', true, 'suspected phantom'));
+
+const noseInput = document.getElementById('noseDown');
+noseInput.value = noseDownPitch;
+noseInput.addEventListener('change', () => {
+  const v = Number(noseInput.value);
+  if (!v || isNaN(v)) { noseInput.value = noseDownPitch; return; }
+  noseDownPitch = v;
+  localStorage.setItem('roz.noseDownPitch', String(v));
+  if (!run) return;
+  if (selected && selected.t === 'e') selected = { t: 's', s: selected.s };
+  ensureAnalysis(run);
+  buildCycleEvents();
+  buildRows();
+  requestDraw();
+  showDetail();
+});
+
+document.getElementById('summaryBtn').addEventListener('click', () => { if (run) { selected = null; showDetail(); requestDraw(); } });
+document.getElementById('compareBtn').addEventListener('click', showCompare);
+document.getElementById('overlay').addEventListener('click', ev => { if (ev.target.id === 'overlay') hideOverlay(); });
+function hideOverlay() { document.getElementById('overlay').style.display = 'none'; }
+
+function compareRuns() {
+  const list = runs.filter(r => r.kind === 'cycle');
+  return list.length ? list : runs.filter(r => r.missionSpans.length);
+}
+function compareTable() {
+  const list = compareRuns();
+  const cols = list.map(r => runFigures(r));
+  const labels = [];
+  for (const F of cols) for (const f of F) if (!labels.includes(f.label)) labels.push(f.label);
+  const cell = (F, l) => { const f = F.find(x => x.label === l); return f ? f.value : ''; };
+  const lev = (F, l) => { const f = F.find(x => x.label === l); return f ? f.level : null; };
+  const verdicts = list.map(r => runMetrics(r).verdict);
+  const heads = list.map(r => r.header ? ((r.notes || {}).test || r.header.mission || 'run') + ' ' + (r.header.start || '').slice(11) : r.title.replace(/^text · /, '').slice(0, 40));
+  return { list, labels, cols, heads, cell, lev, verdicts };
+}
+function showCompare() {
+  if (!runs.length) return;
+  const T = compareTable();
+  let html = '<div class="bar"><b>Runs compared</b> <span style="color:var(--muted)">(' + T.list.length + (T.list[0] && T.list[0].kind === 'cycle' ? ' cycle-log runs' : ' text-log runs with a mission') +
+             '; click a column to open it)</span><span style="flex:1"></span><button id="copyMd">Copy as Markdown</button><button id="closeOv">Close</button></div>';
+  html += '<table><tr><th></th>' + T.heads.map((h, i) => '<th data-run="' + runs.indexOf(T.list[i]) + '">' + esc(h) + '</th>').join('') + '</tr>';
+  html += '<tr><td><b>verdict</b></td>' + T.verdicts.map(([lv, why]) => '<td style="color:' + MARK_COLOR[lv] + ';font-weight:600;max-width:260px">' +
+          MARK[lv] + ' ' + esc(why) + '</td>').join('') + '</tr>';
+  const tint = { warn: 'background:#fdf3df', bad: 'background:#fbe4e4' };
+  for (const l of T.labels) html += '<tr><td>' + esc(l) + '</td>' + T.cols.map(F => {
+    const lv = T.lev(F, l);
+    return '<td style="' + (lv ? tint[lv] : '') + '">' + (lv ? MARK[lv] + ' ' : '') + esc(T.cell(F, l)) + '</td>';
+  }).join('') + '</tr>';
+  html += '</table><div style="color:var(--muted);margin-top:8px">Nose down means pitch ' + (noseDownPitch < 0 ? '≤ ' : '≥ ') + noseDownPitch + ' °. A likely phantom is a front trigger after the raw front range fell 400 mm or more within about 0.3 s, with the nose down.</div>';
+  const box = document.getElementById('overlayBox');
+  box.innerHTML = html;
+  document.getElementById('overlay').style.display = 'flex';
+  document.getElementById('closeOv').onclick = hideOverlay;
+  document.getElementById('copyMd').onclick = () => {
+    const mdCell = (F, l) => ((T.lev(F, l) ? MARK[T.lev(F, l)] + ' ' : '') + T.cell(F, l)).replace(/\|/g, '\\|');
+    const md = ['| | ' + T.heads.join(' | ') + ' |', '|---|' + T.heads.map(() => '---|').join(''),
+                '| verdict | ' + T.verdicts.map(([lv, why]) => MARK[lv] + ' ' + why).join(' | ') + ' |']
+      .concat(T.labels.map(l => '| ' + l.trim() + ' | ' + T.cols.map(F => mdCell(F, l)).join(' | ') + ' |')).join('\n');
+    navigator.clipboard.writeText(md).then(() => flash('Copied ' + T.labels.length + ' rows as Markdown'), () => flash('Copy failed: the browser blocked the clipboard'));
+  };
+  box.querySelectorAll('th[data-run]').forEach(th => th.onclick = () => {
+    const i = Number(th.dataset.run);
+    document.getElementById('runSelect').value = i;
+    selectRun(runs[i]);
+    hideOverlay();
+  });
+}
+
+function jumpToEvent(match, back, what) {
+  const evs = run.events;
+  let fromMs = -Infinity;
+  if (selected) {
+    if (selected.t === 'c') fromMs = run.cycles[selected.i].ms;
+    else if (selected.t === 'e') fromMs = evs[selected.e].ms;
+    else fromMs = run.t0 + selected.s * 1000 + (back ? 0 : -1);
+  } else if (back) fromMs = Infinity;
+  const msOf = e => e.cycle >= 0 ? run.cycles[e.cycle].ms : e.ms;
+  let found = -1;
+  if (!back) { for (let i = 0; i < evs.length; i++) if (msOf(evs[i]) > fromMs && match(evs[i])) { found = i; break; } }
+  else { for (let i = evs.length - 1; i >= 0; i--) if (msOf(evs[i]) < fromMs && match(evs[i])) { found = i; break; } }
+  if (found < 0) { flash('No ' + (back ? 'earlier' : 'later') + ' ' + what); return; }
+  selectEvent(found);
+}
+
+function flash(msg) {
+  const st = document.getElementById('status');
+  const old = st.textContent;
+  st.textContent = msg; st.style.color = '#c03636';
+  setTimeout(() => { st.textContent = old; st.style.color = ''; }, 2500);
+}
+
+// drag and drop anywhere
+let dragDepth = 0;
+document.addEventListener('dragenter', ev => { ev.preventDefault(); dragDepth++; document.body.classList.add('drag'); });
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('drag'); } });
+document.addEventListener('dragover', ev => ev.preventDefault());
+document.addEventListener('drop', ev => {
+  ev.preventDefault(); dragDepth = 0; document.body.classList.remove('drag');
+  const files = [...(ev.dataTransfer.files || [])];
+  if (files.length) loadFiles(files);
+});
+
+// =============================================================================
+//   Summary and detail panel
+// =============================================================================
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function showSummary() {
+  const r = run, h = r.header, parts = [];
+  if (h && r.roz) {
+    parts.push('<b>' + esc(h.mission || '') + '</b> (' + esc(h.navigator || '') + ')');
+    if (h.gait) parts.push('gait ' + esc(h.gait.name) + ', ' + h.gait.step_count + ' steps');
+    parts.push('thresholds ' + r.thresholds.front_obstacle + ' / ' + r.thresholds.front_clear + ' (front), ' + r.thresholds.side_obstacle + ' (side)');
+  } else if (h) {
+    parts.push(esc(r.robot) + ' <b>' + esc(h.mission || '') + '</b>' + (h.cat ? ' (' + esc(h.cat) + ')' : ''));
+    if (h.sim && h.sim.world) parts.push('sim: ' + esc(h.sim.world.name || 'world'));
+  } else {
+    const ms = r.missionSpans.map(s => s.name);
+    parts.push(ms.length ? 'missions: <b>' + esc([...new Set(ms)].join(', ')) + '</b>' : 'no mission');
+  }
+  const w = r.wall(r.t0);
+  if (w != null) parts.push(fmtDate(w) + ' ' + fmtWall(w));
+  parts.push(fmtDur(r.t1 - r.t0));
+  if (r.kind === 'cycle') {
+    parts.push(r.cycles.length + ' cycles');
+    if (r.end) parts.push('ended cleanly, ' + r.end.dropped + ' dropped');
+    else if (r.src && r.src === live.cur && live.es) parts.push('<span style="color:#2e7d4f">running</span>');
+    else parts.push('<span style="color:#c03636">no end record (crash or still running)</span>');
+  } else if (r.cycles.length) parts.push(r.cycles.length + ' per-cycle text lines');
+  parts.push(r.events.length + ' events');
+  parts.push(esc(r.files.join(' + ')));
+  const [level, why] = runMetrics(r).verdict;
+  const badge = '<span title="' + esc(why) + '" style="color:#fff;background:' + MARK_COLOR[level] +
+                ';border-radius:4px;padding:1px 7px;margin-right:4px;font-weight:600">' + MARK[level] + ' ' +
+                esc(level === 'ok' ? 'went well' : why.length > 70 ? why.slice(0, 67) + '…' : why) + '</span>';
+  document.getElementById('summary').innerHTML = badge + parts.join(' &nbsp;·&nbsp; ');
+}
+
+function rangeTable(c) {
+  if (!c.rng && !c.rng_avg) return '';
+  if (!run.roz) {
+    // Every sensor, in the header's order, with the trigger of the lane it's in.
+    const limit = {};
+    for (const l of run.rangeLanes) for (const k of l.idx) if (l.marks.length) limit[k] = l.marks[0];
+    const info = (run.header || {}).range_info || [];
+    let html = '<h3>Ranges (mm; clear: nothing in range)</h3><table>';
+    (c.rng || []).forEach((v, k) => {
+      const i = info[k] || {};
+      const where = i.bearing != null ? (i.bearing > 0 ? '+' : '') + i.bearing + '°' : '';
+      html += '<tr><td>' + esc(run.rangeNames[k] || 'range ' + k) + ' <span style="color:#9aa0a6">' + esc(where) + '</span></td><td class="' +
+              (v != null && limit[k] != null && v < limit[k] ? 'low' : '') + '">' + (v == null ? 'clear' : v) + '</td></tr>';
+    });
+    return html + '</table>';
+  }
+  const th = run.thresholds;
+  let html = '<h3>Ranges (mm)</h3><table><tr><td></td>';
+  for (let i = 0; i < 5; i++) html += '<td><b>' + esc(run.rangeNames[i] || RANGE_NAMES[i]) + '</b></td>';
+  html += '</tr>';
+  for (const [label, arr] of [['raw', c.rng], ['avg', c.rng_avg]]) {
+    if (!arr) continue;
+    html += '<tr><td>' + label + '</td>';
+    arr.forEach((v, i) => {
+      const trig = i === 2 ? th.front_obstacle : th.side_obstacle;
+      html += '<td class="' + (v != null && v < trig ? 'low' : '') + '">' + (v == null ? '—' : v) + '</td>';
+    });
+    html += '</tr>';
+  }
+  return html + '</table>';
+}
+
+function goalTable(c) {
+  if (!c.goal) return '';
+  const prev = selected && run.cycles[selected.i - 1];
+  let html = '<h3>Servo goals</h3><table>';
+  c.goal.forEach((v, i) => {
+    const name = run.servos ? run.servos[i] : 'servo ' + (i + 1);
+    const d = prev && prev.goal ? v - prev.goal[i] : null;
+    html += '<tr><td>' + (i + 1) + ' ' + esc(name) + '</td><td>' + v + (d ? ' <span style="color:#9aa0a6">(' + (d > 0 ? '+' : '') + d + ')</span>' : '') + '</td></tr>';
+  });
+  return html + '</table>';
+}
+
+const FIELD_LABELS = {
+  n: 'cycle', step: 'gait step', fwd: 'forward speed', side: 'side speed', rot: 'rotation speed', nav: 'navigator state',
+  dec: 'decision', pitch: 'pitch °', roll: 'roll °', yaw: 'yaw °', heading: 'heading °', flow: 'flow X, Y', pos: 'position mm',
+  loop_ms: 'loop ms', head_ok: 'head read ok', tgt: 'target', tgt_pos: 'target mm', squal: 'surface quality', volts: 'volts',
+  d_heading: 'delta heading', dist: 'distance to zone',
+  // the shared controller (autonomy) and its platforms
+  mt: 'mission time s', run: 'running', spd: 'commanded m/s', hdg: 'commanded heading °', why: 'reason',
+  local: 'dead reckoning mm', sigma: 'σ mm', t: 'platform time s', mode: 'mode', odo: 'odometer m', speed: 'speed m/s',
+  steer: 'steering', det: 'detections (kind, bearing, mm, conf)', gps: 'GPS fix', true: 'true pose (sim)', bump: 'bumped (sim)',
+};
+
+function eventList(idxs) {
+  if (!idxs.length) return '';
+  let html = '<h3>Events</h3>';
+  for (const i of idxs) {
+    const e = run.events[i];
+    html += '<div class="ev" data-ev="' + i + '"><span style="color:' + KIND_COLOR[e.kind] + '">●</span> ' +
+            '<span class="mono">' + fmtWall(run.wall(e.ms), true) + '</span> <b>' + esc(e.src) + '</b> ' + esc(e.msg) + '</div>';
+    if (e.extra) html += '<pre>' + esc(e.extra.join('\n')) + '</pre>';
+  }
+  return html;
+}
+
+function showDetail() {
+  const el = document.getElementById('detail');
+  if (!run) { el.innerHTML = ''; return; }
+  if (!selected) {
+    const [vl, vwhy] = runMetrics(run).verdict;
+    let fig = '<h3>Run summary</h3><div style="margin:2px 0 6px;font-weight:600;color:' + MARK_COLOR[vl] + '">' + MARK[vl] + ' ' + esc(vwhy) + '</div><table class="fig">';
+    for (const f of runFigures(run)) {
+      const link = f.link ? (f.link.cyc != null ? ' data-cyc="' + f.link.cyc + '"' : ' data-ev="' + f.link.ev + '"') : '';
+      const mark = f.level ? '<span title="' + esc(f.why) + '" style="color:' + MARK_COLOR[f.level] + ';font-weight:700">' + MARK[f.level] + '</span> ' : '';
+      fig += '<tr><td>' + esc(f.label.trim()) + '</td><td' + (link ? ' class="link"' + link + ' title="Go to the first one"' : '') + '>' + mark + esc(f.value) + '</td></tr>';
+    }
+    fig += '</table>';
+    el.innerHTML = '<h2>' + esc(run.title) + '</h2><div class="sub">Click a second to expand it; click a cycle or event for its details. ' +
+      '↑ ↓ to move, → ← to expand and collapse. Esc comes back here.</div>' + fig + legendHtml();
+    return;
+  }
+  let html = '';
+  if (selected.t === 'c') {
+    const c = run.cycles[selected.i];
+    const wall = run.wall(c.ms);
+    html += '<h2>' + (c.n != null ? 'Cycle ' + c.n : 'Text log cycle') + (c.step != null ? ' · step ' + c.step : '') + '</h2>';
+    html += '<div class="sub mono">' + (wall != null ? fmtWall(wall, true) + ' · ' : '') + '+' + ((c.ms - run.t0) / 1000).toFixed(3) + ' s · ms ' + c.ms + '</div>';
+    html += '<div class="nav"><button data-cyc="' + (selected.i - 1) + '">◀ prev</button><button data-cyc="' + (selected.i + 1) + '">next ▶</button></div>';
+    html += '<table>';
+    for (const [k, v] of Object.entries(c)) {
+      if (['k', 'ms', 'rng', 'rng_avg', 'goal', 'out', 'rng_x'].includes(k)) continue;
+      let shown = Array.isArray(v) ? v.join(', ') : v === null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+      let cls = '';
+      if (k === 'head_ok' && v === false) cls = 'low';
+      if (k === 'dec' && v) cls = 'low';
+      if (k === 'loop_ms' && run.header && v > run.header.cycle_ms) cls = 'low';
+      html += '<tr><td>' + esc(FIELD_LABELS[k] || k) + '</td><td class="' + cls + '">' + esc(shown) + '</td></tr>';
+    }
+    html += '</table>';
+    html += rangeTable(c);
+    html += eventList(eventsOfCycle(selected.i));
+    html += goalTable(c);
+    if (c.out) html += '<h3>The brain\'s record</h3><pre>' + esc(JSON.stringify(c.out, null, 1)) + '</pre>';
+  } else if (selected.t === 'e') {
+    const e = run.events[selected.e];
+    html += '<h2>' + esc(e.src) + '</h2><div class="sub mono">' + fmtWall(run.wall(e.ms), true) + ' · ms ' + e.ms + ' · ' + esc(e.origin) + '</div>';
+    html += '<pre>' + esc(e.msg + (e.extra ? '\n' + e.extra.join('\n') : '')) + '</pre>';
+  } else if (selected.t === 's') {
+    const s = selected.s;
+    const w = run.wall(run.t0 + s * 1000);
+    html += '<h2>Second +' + s + (w != null ? ' · ' + fmtWall(w) : '') + '</h2>';
+    const [a, b] = run.cyclesOf(s);
+    html += '<div class="sub">' + (b - a) + (run.kind === 'cycle' ? ' cycles' : ' per-cycle lines') + ' · ' + (expanded.has(s) ? 'expanded' : 'click or → to expand') + '</div>';
+    html += '<div class="nav"><button data-sec="' + (s - 1) + '">◀ prev</button><button data-sec="' + (s + 1) + '">next ▶</button></div>';
+    html += '<table>';
+    const win = [run.t0 + s * 1000, run.t0 + s * 1000 + 1000];
+    const navs = run.navSpans.filter(sp => sp.ms0 < win[1] && sp.ms1 > win[0]).map(sp => sp.name);
+    if (navs.length) html += '<tr><td>navigator</td><td>' + esc(navs.join(' → ')) + '</td></tr>';
+    for (const l of lanes) {
+      if (['time', 'mission', 'nav', 'events'].includes(l.id)) continue;
+      const t = l.tip({ t: 's', s });
+      if (!t) continue;
+      const shown = t.startsWith(l.title) ? t.slice(l.title.length) : t.replace(new RegExp('^' + l.title.split(' ')[0]), '');
+      html += '<tr><td>' + esc(l.title) + '</td><td>' + esc(shown.trim()) + '</td></tr>';
+    }
+    html += '</table>';
+    html += eventList(run.secEv[s] || []);
+  }
+  el.innerHTML = html;
+}
+
+function legendHtml() {
+  const item = (c, t) => '<div><span style="display:inline-block;width:10px;height:10px;background:' + c + ';border-radius:2px;margin-right:6px"></span>' + t + '</div>';
+  if (!run.roz) {
+    const decs = [...new Set(run.cycles.map(c => c.dec).filter(Boolean))];
+    const ms = (run.header || {}).cycle_ms || 50;
+    return '<h3>Reading the lanes</h3>' +
+      '<div class="sub">One row per second: bands show the min to max of each signal in that second. Expanded, each row is one ' + ms + ' ms cycle.</div>' +
+      item('rgba(90,140,200,.45)', 'range: the nearest of the lane\'s sensors (orange under the trigger)') +
+      item('rgba(214,69,69,.7)', 'dashed red: the lane\'s trigger') +
+      decs.map(d => item(hashColor(d), 'reflex in control: ' + esc(d))).join('') +
+      '<h3>Events</h3>' +
+      Object.entries({ mission: 'mission start, end, pause', avoid: 'signals (interrupts)', error: 'errors, failed goals', state: 'goals started and finished', other: 'other' })
+        .map(([k, t]) => item(KIND_COLOR[k], t)).join('');
+  }
+  return '<h3>Reading the lanes</h3>' +
+    '<div class="sub">One row per second: bands show the min to max of each signal in that second. Expanded, each row is one 20 ms cycle.</div>' +
+    item('rgba(90,140,200,.45)', 'raw range (orange if it dips under the trigger)') +
+    item('#2b5b9a', '5-sample average, which the navigator uses (red under the trigger)') +
+    item('rgba(214,69,69,.7)', 'dashed red: obstacle trigger; grey: front clear') +
+    item(getCss('--front'), 'decision: front obstacle (turning in place)') +
+    item(getCss('--left'), 'decision: obstacle on the left, veering right') +
+    item(getCss('--right'), 'decision: obstacle on the right, veering left') +
+    item(getCss('--stuck'), 'decision: stuck, escaping (back up, look, turn)') +
+    item(getCss('--explore'), 'decision: turning into an opening in the wall it was following') +
+    '<h3>Events</h3>' +
+    Object.entries({ suspect: 'suspected phantom (viewer analysis)', mission: 'mission start and end', avoid: 'avoidance', error: 'errors and warnings', state: 'state changes', other: 'other' })
+      .map(([k, t]) => item(KIND_COLOR[k], t)).join('');
+}
+
+document.getElementById('detail').addEventListener('click', ev => {
+  const t = ev.target.closest('[data-cyc],[data-sec],[data-ev]');
+  if (!t) return;
+  if (t.dataset.cyc != null) selectCycle(Number(t.dataset.cyc));
+  else if (t.dataset.sec != null) { const s = Number(t.dataset.sec); if (s >= 0 && s < run.nSec) selectSecond(s); }
+  else if (t.dataset.ev != null) selectEvent(Number(t.dataset.ev));
+});
+
+// =============================================================================
+//   Live: follow a run as it happens (python3 -m roz.receiver --live)
+// =============================================================================
+//   Map: a top-down view of the run
+// =============================================================================
+// The dead-reckoned path (`pos`) for every run. For runs on the simulated world (a `sim` header)
+// also the world, the true path (`true`) and where steps were blocked (`bump`); the dead-reckoned
+// path is then shifted to start where the true path does, so the gap between them is the error.
+// The frame is the robot's own: yaw 0 along +x, yaw 90 along +y, drawn with y down the page (so a
+// left turn, yaw decreasing, turns anticlockwise). Roz is drawn at the focus cycle: the selected
+// cycle (or the first cycle of the selected second), else the hovered row, else the last cycle in view.
+
+const MAP = {
+  el: document.getElementById('mapCanvas'), pane: document.getElementById('mapPane'),
+  view: null,            // {cx, cy, scale}: world point at the centre, px per mm; null = fit
+  runKey: null, data: null, drag: null, shown: true,
+};
+
+// Head yaw (degrees from the heading, positive = right) at a cycle, from its servo goal and the run
+// header's head_yaw (docs/cycle-log-format.md); 0 for logs without it. The range cones turn with it.
+// Only added to the sim's true body yaw: the IMU is in the head, so its yaw already includes it.
+function headYawFn(r) {
+  const hy = r.header && r.header.head_yaw;
+  return i => {
+    if (!hy || i < 0) return 0;
+    const c = r.cycles[i];
+    const g = c && c.goal && c.goal[hy.servo];
+    return g == null ? 0 : hy.sign * (g - hy.centre) * hy.degrees_per_unit;
+  };
+}
+
+// The log's frame on the map. Roz's: yaw 0 along +x, 90 along +y (y down the page). A header with
+// frame 'enu' (the shared controller's) has x east, y north and compass headings: north is up.
+function mapFrame(r) {
+  const enu = r.header && r.header.frame === 'enu';
+  return { p: enu ? (x, y) => [x, -y] : (x, y) => [x, y], yaw: enu ? h => h - 90 : h => h };
+}
+
+function mapData(r) {
+  if (MAP.runKey === r && MAP.data && MAP.data.n === r.cycles.length) return MAP.data;
+  const c = r.cycles, sim = r.header && r.header.sim, F = mapFrame(r);
+  const truth = [], dr = [], idx = [];
+  let off = null;
+  for (let i = 0; i < c.length; i++) {
+    const x = c[i];
+    if (x.pos == null) continue;
+    const p = F.p(x.pos[0], x.pos[1]), t = x.true ? F.p(x.true[0], x.true[1]) : null;
+    if (off == null) off = t ? [t[0] - p[0], t[1] - p[1]] : [0, 0];
+    dr.push(p[0] + off[0], p[1] + off[1]);
+    truth.push(t ? t[0] : NaN, t ? t[1] : NaN);
+    idx.push(i);
+  }
+  const bumps = [];
+  for (let i = 0; i < c.length; i++) if (c[i].bump && c[i].true) bumps.push(i);
+  const targets = new Map();
+  for (const x of c) if (x.tgt && x.tgt_pos && !targets.has(x.tgt)) { const p = F.p(x.tgt_pos[0], x.tgt_pos[1]); targets.set(x.tgt, [p[0] + (off ? off[0] : 0), p[1] + (off ? off[1] : 0)]); }
+  // The world in the map's frame: walls, posts (round things that block), areas (round patches
+  // that don't: rough ground) and marks (named points: cones, decoys).
+  const w = sim && sim.world || {};
+  const world = {
+    walls: (w.walls || []).map(a => F.p(a[0], a[1]).concat(F.p(a[2], a[3]))),
+    posts: (w.posts || []).map(a => F.p(a[0], a[1]).concat([a[2]])),
+    areas: (w.areas || []).map(a => F.p(a[0], a[1]).concat([a[2]])),
+    marks: (w.marks || []).map(m => Object.assign({}, m, { p: F.p(m.x, m.y) })),
+  };
+  // bounds: the world if there is one, else the paths
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = (x, y) => { if (isFinite(x) && isFinite(y)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } };
+  for (const a of world.walls) { grow(a[0], a[1]); grow(a[2], a[3]); }
+  for (const a of world.posts.concat(world.areas)) grow(a[0], a[1]);
+  for (const m of world.marks) grow(m.p[0], m.p[1]);
+  // With a world, fit the world and the true path (dead reckoning may wander far off; zoom out to see it).
+  const hasWorld = world.walls.length || world.posts.length || world.marks.length;
+  for (let k = 0; k < dr.length; k += 2) { if (!hasWorld) grow(dr[k], dr[k + 1]); grow(truth[k], truth[k + 1]); }
+  for (const t of targets.values()) grow(t[0], t[1]);
+  if (!isFinite(x0)) { x0 = -1000; y0 = -1000; x1 = 1000; y1 = 1000; }
+  MAP.runKey = r;
+  // The range rays: Roz's five (from its head), else every sensor in the header's range_info.
+  const angles = (sim && sim.range_angles) || [-90, -45, 0, 45, 90];
+  const maxRange = (sim && sim.params && sim.params.max_range) || 1300;
+  let rays;
+  if (r.roz) rays = angles.map((a, k) => ({ bearing: a, max: maxRange, ahead: 0, limit: k === 2 ? r.thresholds.front_obstacle : r.thresholds.side_obstacle }));
+  else {
+    const limit = {};
+    for (const l of r.rangeLanes) for (const k of l.idx) if (l.marks.length) limit[k] = l.marks[0];
+    rays = ((r.header || {}).range_info || []).map((i, k) => ({ bearing: i.bearing, max: (i.max_range || 1) * 1000, ahead: (i.ahead || 0) * 1000,
+                                                              limit: limit[k] != null ? limit[k] : -Infinity }));
+  }
+  const prof = (r.header || {}).profile || {};
+  MAP.data = { n: c.length, sim, world, F, truth, dr, idx, bumps, targets, off: off || [0, 0], bounds: [x0, y0, x1, y1],
+               hasTruth: c.some(x => x.true), angles, rays, headYaw: headYawFn(r), maxRange,
+               cameraAhead: (prof.camera_ahead || 0) * 1000, body: (r.header || {}).body || null };
+  return MAP.data;
+}
+
+function mapHasData(r) { return r && r.kind === 'cycle' && r.cycles.some(x => x.pos != null); }
+
+// Where the map draws Roz at cycle i: the sim's truth if there is one, else dead reckoning.
+function mapRozAt(d, i) {
+  const x = i >= 0 ? run.cycles[i] : null;
+  if (!x) return null;
+  if (x.true) return d.F.p(x.true[0], x.true[1]);
+  if (!x.pos) return null;
+  const p = d.F.p(x.pos[0], x.pos[1]);
+  return [p[0] + d.off[0], p[1] + d.off[1]];
+}
+
+// The robot's yaw on the map at a cycle: the sim's truth, else (Roz) the head IMU's yaw or (any
+// other robot) the controller's heading estimate.
+function mapYawOf(d, c) {
+  if (c.true) return d.F.yaw(c.true[2]);
+  const h = run.roz ? c.yaw : (c.heading != null ? c.heading : c.yaw);
+  return h == null ? null : d.F.yaw(h);
+}
+
+// Any robot from above, from its header's `body` (mm, x forward, y right, from the pose's point):
+// a box `length` by `width` with its front `front` ahead; a 'car' also has its wheels, the front
+// pair at `wheelbase`, turned by the steering (`steer` -1..1 of `max_steer` degrees).
+function drawBody(ctx, cx, cy, yaw, scale, body, steer) {
+  body = body || {};
+  const L = body.length || 500, W = body.width || 300, F = body.front != null ? body.front : L / 2;
+  const ang = yaw * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+  const P = (bx, by) => [cx + (bx * ca - by * sa) * scale, cy + (bx * sa + by * ca) * scale];
+  const poly = pts => { ctx.beginPath(); pts.forEach(([bx, by], i) => { const [px, py] = P(bx, by); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.closePath(); };
+  const ink = '#1f4fa8', fill = '#c9d9f5';
+  if (scale * L < 14) {
+    ctx.fillStyle = fill; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 9 * ca, cy + 9 * sa); ctx.stroke();
+    return;
+  }
+  const wheel = (x, y, deg) => {
+    const t = deg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t), wl = Math.min(110, L * 0.2) / 2, ww = Math.min(45, W * 0.16) / 2;
+    poly([[-wl, -ww], [wl, -ww], [wl, ww], [-wl, ww]].map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]));
+    ctx.fillStyle = '#2b333b'; ctx.fill();
+  };
+  if (body.kind === 'car') {
+    const wb = body.wheelbase || L * 0.6, turn = (steer || 0) * (body.max_steer || 25), y = W / 2;
+    wheel(0, -y, 0); wheel(0, y, 0); wheel(wb, -y, turn); wheel(wb, y, turn);
+  }
+  ctx.fillStyle = fill; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+  const r = Math.min(40, W * 0.15);
+  poly([[F - L, -W / 2 + r * 0.5], [F - L + r * 0.5, -W / 2], [F - r, -W / 2], [F, -W / 2 + r], [F, W / 2 - r], [F - r, W / 2], [F - L + r * 0.5, W / 2], [F - L, W / 2 - r * 0.5]]);
+  ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1; ctx.stroke();
+  // the nose: a chevron at the front
+  ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.beginPath();
+  const a = P(F - Math.min(90, L * 0.18), -W * 0.25), b = P(F - 20, 0), c2 = P(F - Math.min(90, L * 0.18), W * 0.25);
+  ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c2[0], c2[1]); ctx.stroke();
+}
+
+function mapFit(d, W, H) {
+  const [x0, y0, x1, y1] = d.bounds, pad = 24;
+  const scale = Math.min((W - 2 * pad) / Math.max(200, x1 - x0), (H - 2 * pad) / Math.max(200, y1 - y0));
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, scale };
+}
+
+function mapFocusCycle() {
+  if (!run || !run.cycles.length) return -1;
+  if (replay.active) return replay.i;
+  if (selected) {
+    if (selected.t === 'c') return selected.i;
+    if (selected.t === 'e') { const e = run.events[selected.e]; if (e && e.cycle >= 0) return e.cycle; }
+    if (selected.s != null) return Math.min(run.cycles.length - 1, run.secC0[selected.s]);
+  }
+  if (hoverRow >= 0 && rows[hoverRow]) {
+    const r = rows[hoverRow];
+    if (r.t === 'c') return r.i;
+    if (r.s != null) return Math.min(run.cycles.length - 1, run.secC0[r.s]);
+  }
+  const vis = mapVisibleCycles();
+  return vis ? vis[1] : run.cycles.length - 1;
+}
+
+function mapVisibleCycles() {
+  if (!rows.length) return null;
+  const a = Math.max(0, rowAtY(scroller.scrollTop));
+  let b = rowAtY(scroller.scrollTop + scroller.clientHeight - 1);
+  if (b < 0 || b >= rows.length || scroller.scrollTop + scroller.clientHeight >= totalH) b = rows.length - 1;   // past the last row
+  b = Math.max(a, b);
+  const first = rows[a], last = rows[Math.min(rows.length - 1, b)];
+  const lo = first.t === 'c' ? first.i : first.s != null ? run.secC0[first.s] : 0;
+  const hi = last.t === 'c' ? last.i : last.s != null ? run.secC0[Math.min(run.nSec, last.s + 1)] - 1 : run.cycles.length - 1;
+  return [Math.max(0, lo), Math.min(run.cycles.length - 1, Math.max(lo, hi))];
+}
+
+// Roz from above, to scale (body frame mm: x forward, y right), posed from the cycle's servo goals:
+// each leg swings about its coxa pivot by the coxa angle (fixed length: the foot at rest), the neck
+// and head turn with Head Yaw, and the tail's two segments bend sideways at Tail Base and Tail End.
+// Jon's numbers: the head's front 290 mm ahead of the centre; the tail's mounting plate 83 mm
+// behind, its pivots 40 and 105 mm on from that, the tip 134 mm past the second. Body and head
+// widths and the head yaw pivot (the neck's base) are guesses. The signs are checked: a higher Head Yaw
+// turns the head left, and a higher Tail Base or Tail End swings the tail right (2026-12-16/17). Too small to
+// see, it's a dot with a heading tick.
+const ROZ_COXA = {   // as the run header's 'coxa', for logs from before it was there
+  units_per_radian: 180 / Math.PI * 1023 / 300,
+  legs: [
+    { leg: 'LF', servo: 0, neutral: 673, sign: -1, x_sign: 1, y_sign: -1, pivot: [84, -49], reach: 107.7 },
+    { leg: 'RF', servo: 1, neutral: 350, sign: 1, x_sign: 1, y_sign: 1, pivot: [84, 49], reach: 107.7 },
+    { leg: 'LR', servo: 6, neutral: 350, sign: 1, x_sign: -1, y_sign: -1, pivot: [-84, -49], reach: 107.7 },
+    { leg: 'RR', servo: 7, neutral: 673, sign: -1, x_sign: -1, y_sign: 1, pivot: [-84, 49], reach: 107.7 },
+  ] };
+const ROZ_TAIL = [{ servo: 13, centre: 511, degrees_per_unit: 300 / 1024, sign: 1 },
+                  { servo: 14, centre: 511, degrees_per_unit: 300 / 1024, sign: 1 }];
+
+function rozPose(r, c, headYaw) {
+  // From a cycle: feet (body frame), the head's yaw and each tail joint's bend, in degrees.
+  const goal = c && c.goal, h = (r && r.header) || {};
+  const coxa = h.coxa || ROZ_COXA, tail = h.tail || ROZ_TAIL;
+  const feet = coxa.legs.map(L => {
+    const g = goal && goal[L.servo];
+    const a = g == null ? Math.atan2(40, 100) : L.sign * (g - L.neutral) / coxa.units_per_radian;
+    return { pivot: L.pivot, foot: [L.pivot[0] + L.reach * L.x_sign * Math.sin(a), L.pivot[1] + L.reach * L.y_sign * Math.cos(a)] };
+  });
+  const bends = tail.map(T => { const g = goal && goal[T.servo]; return g == null ? 0 : T.sign * (g - T.centre) * T.degrees_per_unit; });
+  return { feet, headYaw: headYaw || 0, tail: bends };
+}
+
+function drawRoz(ctx, cx, cy, yaw, scale, pose) {
+  const ang = yaw * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+  const P = (bx, by) => [cx + (bx * ca - by * sa) * scale, cy + (bx * sa + by * ca) * scale];
+  const path = pts => { ctx.beginPath(); pts.forEach(([bx, by], i) => { const [px, py] = P(bx, by); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); };
+  const dot = (bx, by, r) => { const [px, py] = P(bx, by); ctx.beginPath(); ctx.arc(px, py, Math.max(1.2, r * scale), 0, 2 * Math.PI); };
+  const ink = '#1f4fa8', fill = '#c9d9f5';
+  if (scale * 600 < 14) {
+    ctx.fillStyle = fill; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 9 * ca, cy + 9 * sa); ctx.stroke();
+    return;
+  }
+  pose = pose || rozPose(null, null, 0);
+  const lw = mm => Math.max(1, mm * scale);
+  const turn = (pts, ox, oy, deg) => {     // rotate body-frame points about (ox, oy); positive = clockwise from above (right)
+    const t = deg * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+    return pts.map(([x, y]) => [ox + (x - ox) * c - (y - oy) * s, oy + (x - ox) * s + (y - oy) * c]);
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // Legs, from the coxa pivots.
+  for (const { pivot, foot } of pose.feet) {
+    ctx.strokeStyle = '#4a5866'; ctx.lineWidth = lw(16);
+    path([pivot, foot]); ctx.stroke();
+    ctx.fillStyle = '#2b333b'; dot(foot[0], foot[1], 12); ctx.fill();
+    ctx.fillStyle = '#7d8a96'; dot(pivot[0], pivot[1], 10); ctx.fill();
+  }
+  // Tail: the mounting part, then a segment bent at each servo (Tail Base at -123, Tail End at -188).
+  const [b1, b2] = [pose.tail[0] || 0, pose.tail[1] || 0];
+  const base = [-123, 0];
+  const joint = turn([[-188, 0]], base[0], base[1], -b1)[0];        // the tail points back: a right bend is -angle here
+  const tip = turn([[joint[0] - 134, joint[1]]], joint[0], joint[1], -(b1 + b2))[0];
+  ctx.strokeStyle = '#4a5866'; ctx.lineWidth = lw(22);
+  path([[-83, 0], base, joint]); ctx.stroke();
+  ctx.lineWidth = lw(16); path([joint, tip]); ctx.stroke();
+  ctx.fillStyle = '#7d8a96'; dot(base[0], base[1], 9); ctx.fill(); dot(joint[0], joint[1], 9); ctx.fill();
+  // Body.
+  ctx.fillStyle = fill; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+  path([[-110, -55], [-95, -62], [95, -62], [110, -55], [110, 55], [95, 62], [-95, 62], [-110, 55]]);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // Neck and head, turned by Head Yaw about the neck's base.
+  const hy = pose.headYaw, H = pts => turn(pts, 110, 0, hy);
+  ctx.strokeStyle = '#4a5866'; ctx.lineWidth = lw(30); path(H([[110, 0], [185, 0]])); ctx.stroke();
+  ctx.fillStyle = '#9fbcec'; ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+  path(H([[180, -45], [270, -50], [290, -30], [290, 30], [270, 50], [180, 45]])); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // The five range sensors' directions, short ticks from the head.
+  ctx.lineWidth = 1;
+  for (const a of [-90, -45, 0, 45, 90]) {
+    const r = a * Math.PI / 180;
+    path(H([[270, 0], [270 + 45 * Math.cos(r), 45 * Math.sin(r)]])); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+
+// The divider between the timeline and the side panel (map + detail) drags to resize the side
+// panel. Opening a run sizes the map to the run's own shape (so it fills the panel's width); as
+// the panel widens or narrows the map keeps its shape (growing taller, and the detail below it
+// shorter), down to a minimum detail height. The width is remembered as a share of the window, so
+// resizing the window keeps the split (and the map's shape); the map's own bottom edge still
+// resizes it. Double-click the divider to reset the width.
+function initSplitter() {
+  const bar = document.getElementById('splitter'), side = document.getElementById('side'), pane = MAP.pane;
+  const DEFAULT = 380, MIN = 260, MIN_TIMELINE = 400, DEFAULT_MAP_H = 360, MIN_MAP_H = 160, MIN_DETAIL_H = 120;
+  const clamp = w => Math.round(Math.max(MIN, Math.min(w, window.innerWidth - MIN_TIMELINE)));
+  const apply = w => { side.style.width = clamp(w) + 'px'; };
+  const setMapH = h => { pane.style.height = Math.round(Math.max(MIN_MAP_H, Math.min(h, side.clientHeight - MIN_DETAIL_H))) + 'px'; };
+  // The side panel's share of the window width (the first version saved pixels: convert those).
+  let share = Number(localStorage.getItem('roz.sideShare')) ||
+              (Number(localStorage.getItem('roz.sideWidth')) || DEFAULT) / window.innerWidth;
+  localStorage.removeItem('roz.sideWidth');
+  apply(share * window.innerWidth);
+  // The map pane height that shows the run's bounds at the panel's width (mapFit's padding,
+  // plus the legend line).
+  MAP.fitPane = r => {
+    if (!mapHasData(r)) return;
+    const [x0, y0, x1, y1] = mapData(r).bounds, pad = 24, W = side.clientWidth;
+    setMapH(2 * pad + (W - 2 * pad) * Math.max(200, y1 - y0) / Math.max(200, x1 - x0) + 20);
+  };
+  let x0 = 0, w0 = 0, ratio = 0;
+  bar.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    x0 = e.clientX; w0 = side.getBoundingClientRect().width;
+    ratio = pane.offsetHeight / w0;   // 0 while the map is hidden: then only the width changes
+    bar.setPointerCapture(e.pointerId); bar.classList.add('dragging'); document.body.classList.add('splitting');
+    e.preventDefault();
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!bar.hasPointerCapture(e.pointerId)) return;
+    apply(w0 + x0 - e.clientX);
+    if (ratio) setMapH(ratio * side.getBoundingClientRect().width);
+  });
+  const end = e => {
+    if (!bar.hasPointerCapture(e.pointerId)) return;
+    bar.releasePointerCapture(e.pointerId); bar.classList.remove('dragging'); document.body.classList.remove('splitting');
+    share = side.getBoundingClientRect().width / window.innerWidth;
+    localStorage.setItem('roz.sideShare', String(share));
+  };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  bar.addEventListener('dblclick', () => {
+    apply(DEFAULT); share = DEFAULT / window.innerWidth; localStorage.removeItem('roz.sideShare');
+    if (mapHasData(run)) MAP.fitPane(run); else setMapH(DEFAULT_MAP_H);
+  });
+  window.addEventListener('resize', () => {
+    const w = side.getBoundingClientRect().width, r = w ? pane.offsetHeight / w : 0;
+    apply(share * window.innerWidth);
+    if (r) setMapH(r * side.getBoundingClientRect().width);
+  });
+}
+
+function drawMap() {
+  const cv = MAP.el;
+  const show = MAP.shown && mapHasData(run);
+  MAP.pane.style.display = show ? '' : 'none';
+  if (!show) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = MAP.pane.clientWidth, H = MAP.pane.clientHeight - 20;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const d = mapData(run);
+  let v = MAP.view || mapFit(d, W, H);
+  if (document.getElementById('mapFollow').checked) {
+    const p = mapRozAt(d, mapFocusCycle());
+    if (p) {
+      // Roz in the middle, unless that would show more than a margin past the map's edges.
+      const [x0, y0, x1, y1] = d.bounds, pad = 24 / v.scale;
+      const centre = (c, lo, hi, half) => lo - pad + half > hi + pad - half ? (lo + hi) / 2
+        : Math.max(lo - pad + half, Math.min(hi + pad - half, c));
+      v = MAP.view = { scale: v.scale, cx: centre(p[0], x0, x1, W / 2 / v.scale), cy: centre(p[1], y0, y1, H / 2 / v.scale) };
+    }
+  }
+  const sx = x => W / 2 + (x - v.cx) * v.scale, sy = y => H / 2 + (y - v.cy) * v.scale;
+  MAP.toWorld = (px, py) => [v.cx + (px - W / 2) / v.scale, v.cy + (py - H / 2) / v.scale];
+  MAP.toScreen = (x, y) => [sx(x), sy(y)];
+
+  // 1 m grid
+  ctx.strokeStyle = '#f1efea'; ctx.lineWidth = 1; ctx.beginPath();
+  const [gx0, gy0] = MAP.toWorld(0, 0), [gx1, gy1] = MAP.toWorld(W, H);
+  for (let g = Math.ceil(gx0 / 1000) * 1000; g <= gx1; g += 1000) { ctx.moveTo(sx(g) + .5, 0); ctx.lineTo(sx(g) + .5, H); }
+  for (let g = Math.ceil(gy0 / 1000) * 1000; g <= gy1; g += 1000) { ctx.moveTo(0, sy(g) + .5); ctx.lineTo(W, sy(g) + .5); }
+  ctx.stroke();
+
+  // the world
+  const W0 = d.world;
+  ctx.fillStyle = 'rgba(176,140,84,.22)';
+  for (const a of W0.areas) { ctx.beginPath(); ctx.arc(sx(a[0]), sy(a[1]), Math.max(2, a[2] * v.scale), 0, 2 * Math.PI); ctx.fill(); }
+  ctx.strokeStyle = '#3b3f45'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath();
+  for (const w of W0.walls) { ctx.moveTo(sx(w[0]), sy(w[1])); ctx.lineTo(sx(w[2]), sy(w[3])); }
+  ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.fillStyle = '#3b3f45';
+  for (const p of W0.posts) { ctx.beginPath(); ctx.arc(sx(p[0]), sy(p[1]), Math.max(1.5, p[2] * v.scale), 0, 2 * Math.PI); ctx.fill(); }
+  ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  for (const m of W0.marks) {
+    const X = sx(m.p[0]), Y = sy(m.p[1]), cone = m.kind === 'cone';
+    ctx.fillStyle = cone ? '#f07a1a' : 'rgba(240,122,26,.45)';
+    ctx.beginPath(); ctx.moveTo(X, Y - 6); ctx.lineTo(X + 5, Y + 4); ctx.lineTo(X - 5, Y + 4); ctx.closePath(); ctx.fill();
+    if (cone) { ctx.fillStyle = '#8a4a10'; ctx.fillText(m.name, X + 7, Y - 3); }
+  }
+
+  const vis = mapVisibleCycles();
+  const path = (arr, color, width, dash, from, to) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash); ctx.beginPath();
+    let pen = false;
+    for (let k = 0; k < d.idx.length; k++) {
+      const i = d.idx[k];
+      if (i < from || i > to) continue;
+      const x = arr[2 * k], y = arr[2 * k + 1];
+      if (!isFinite(x)) { pen = false; continue; }
+      if (pen) ctx.lineTo(sx(x), sy(y)); else { ctx.moveTo(sx(x), sy(y)); pen = true; }
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  // During a replay, only what has happened so far: the trail grows as it plays.
+  const upTo = replay.active ? replay.i : run.cycles.length - 1;
+  const all = [0, upTo];
+  path(d.dr, 'rgba(138,92,214,.35)', 1.2, [4, 3], ...all);
+  if (d.hasTruth) path(d.truth, 'rgba(47,111,222,.35)', 1.4, [], ...all);
+  if (vis && vis[0] <= upTo) {   // the part of the run in view in the timeline, bolder
+    path(d.dr, '#8a5cd6', 2, [5, 3], vis[0], Math.min(vis[1], upTo));
+    if (d.hasTruth) path(d.truth, '#2f6fde', 2.4, [], vis[0], Math.min(vis[1], upTo));
+  }
+
+  // marks: blocked steps, front triggers, suspects, targets, start
+  const at = i => mapRozAt(d, i);
+  ctx.fillStyle = 'rgba(192,54,54,.55)';
+  for (const i of d.bumps) { if (i > upTo) continue; const p = at(i); ctx.fillRect(sx(p[0]) - 1.5, sy(p[1]) - 1.5, 3, 3); }
+  const an = run.analysis || { triggers: [] };
+  for (const t of an.triggers) {
+    if (t.cycle > upTo) continue;
+    const p = at(t.cycle); if (!p) continue;
+    ctx.fillStyle = t.level === 'likely phantom' ? '#c2187a' : t.level ? '#e08a1e' : '#d64545';
+    ctx.beginPath(); ctx.arc(sx(p[0]), sy(p[1]), t.level ? 4.5 : 3, 0, 2 * Math.PI); ctx.fill();
+  }
+  ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  for (const [name, p] of d.targets) {
+    const X = sx(p[0]), Y = sy(p[1]);
+    ctx.fillStyle = '#2e7d4f'; ctx.beginPath(); ctx.moveTo(X, Y - 6); ctx.lineTo(X + 6, Y); ctx.lineTo(X, Y + 6); ctx.lineTo(X - 6, Y); ctx.fill();
+    ctx.fillText(name, X + 9, Y);
+  }
+  if (d.idx.length) {
+    const p = at(d.idx[0]);
+    ctx.strokeStyle = '#2e7d4f'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx(p[0]), sy(p[1]), 5, 0, 2 * Math.PI); ctx.stroke();
+  }
+
+  // Roz at the focus cycle, with its range rays
+  const fi = mapFocusCycle();
+  const fc = fi >= 0 ? run.cycles[fi] : null;
+  if (fc && (fc.true || fc.pos)) {
+    const [X, Y] = at(fi);
+    const yaw = mapYawOf(d, fc);
+    if (yaw != null) {
+      const ya = yaw * Math.PI / 180;
+      if (fc.rng) d.rays.forEach((ray, k) => {
+        const raw = fc.rng[k];
+        if (raw == null) return;
+        const len = Math.min(raw, ray.max), ang = (yaw + ray.bearing + (run.roz && fc.true ? d.headYaw(fi - 1) : 0)) * Math.PI / 180;
+        const near = raw < ray.limit, far = raw >= ray.max - 30;
+        const ox = X + ray.ahead * Math.cos(ya), oy = Y + ray.ahead * Math.sin(ya);
+        const ex = ox + len * Math.cos(ang), ey = oy + len * Math.sin(ang);
+        ctx.strokeStyle = near ? '#d64545' : far ? 'rgba(120,120,120,.35)' : 'rgba(224,138,30,.85)';
+        ctx.lineWidth = near ? 2 : 1.3; ctx.setLineDash(far ? [3, 3] : []);
+        ctx.beginPath(); ctx.moveTo(sx(ox), sy(oy)); ctx.lineTo(sx(ex), sy(ey)); ctx.stroke(); ctx.setLineDash([]);
+        if (!far) { ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(sx(ex), sy(ey), 2.5, 0, 2 * Math.PI); ctx.fill(); }
+      });
+      // What a detector saw this cycle (kind, bearing, range): rings where it put them.
+      for (const det of fc.det || []) {
+        const [kind, b, rmm] = det, ang = (yaw + b) * Math.PI / 180;
+        const ox = X + d.cameraAhead * Math.cos(ya), oy = Y + d.cameraAhead * Math.sin(ya);
+        const ex = ox + rmm * Math.cos(ang), ey = oy + rmm * Math.sin(ang);
+        ctx.strokeStyle = kind === 'cone' ? '#f07a1a' : '#7a4fb5'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(sx(ex), sy(ey), 6, 0, 2 * Math.PI); ctx.stroke();
+        ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(sx(ox), sy(oy)); ctx.lineTo(sx(ex), sy(ey)); ctx.stroke(); ctx.setLineDash([]);
+      }
+      // During the escape's scan, the readings so far (L, F, R, turned with the head): the LIDAR picture.
+      if (run.roz && /^Stuck: Scan/.test(fc.nav || '')) {
+        let j0 = fi;
+        while (j0 > 0 && /^Stuck: Scan/.test(run.cycles[j0 - 1].nav || '')) j0--;
+        ctx.fillStyle = 'rgba(31,143,143,.8)';
+        for (let j = j0 + 1; j <= fi; j++) {
+          const cj = run.cycles[j], yj = cj.true ? cj.true[2] : cj.yaw;
+          if (!cj.rng || yj == null) continue;
+          const [Xj, Yj] = at(j);
+          for (const k of [0, 2, 4]) {
+            const raw = cj.rng[k];
+            if (raw == null || raw >= 1000) continue;    // the scan's cap: open
+            const ang = (yj + d.angles[k] + (cj.true ? d.headYaw(j - 1) : 0)) * Math.PI / 180;
+            ctx.fillRect(sx(Xj + raw * Math.cos(ang)) - 1, sy(Yj + raw * Math.sin(ang)) - 1, 2.5, 2.5);
+          }
+        }
+      }
+      if (run.roz) {
+        // The sim's truth yaw is the body's; on the robot the yaw is the head IMU's, so take the head's off.
+        const hyaw = d.headYaw(fi);
+        drawRoz(ctx, sx(X), sy(Y), fc.true ? yaw : yaw - hyaw, v.scale, rozPose(run, fc, hyaw));
+      } else drawBody(ctx, sx(X), sy(Y), yaw, v.scale, d.body, fc.steer);
+      if (fc.true && fc.pos) {   // where the robot thinks it is
+        const pp = d.F.p(fc.pos[0], fc.pos[1]), q = [pp[0] + d.off[0], pp[1] + d.off[1]];
+        ctx.strokeStyle = '#8a5cd6'; ctx.setLineDash([3, 2]);
+        ctx.beginPath(); ctx.arc(sx(q[0]), sy(q[1]), Math.max(4, 60 * v.scale), 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+  }
+
+  // scale bar
+  const m = v.scale * 1000;
+  const bar = m > 120 ? 0.5 : m < 4 ? 20 : m < 10 ? 10 : m < 25 ? 5 : 1;
+  ctx.fillStyle = '#6b7178'; ctx.fillRect(10, H - 12, bar * m, 2);
+  ctx.textBaseline = 'bottom'; ctx.fillText(bar + ' m', 10, H - 15);
+
+  const legend = document.getElementById('mapLegend');
+  let err = null;
+  if (fc && fc.true && fc.pos) { const t = d.F.p(fc.true[0], fc.true[1]), p = d.F.p(fc.pos[0], fc.pos[1]); err = Math.hypot(t[0] - p[0] - d.off[0], t[1] - p[1] - d.off[1]); }
+  legend.innerHTML = (d.hasTruth ? '<span style="color:#2f6fde">━ true</span> ' : '') +
+    '<span style="color:#8a5cd6">┅ ' + (run.roz ? 'dead reckoned' : 'estimated') + '</span>' + (d.bumps.length ? ' <span style="color:#c03636">▪ blocked</span>' : '') +
+    (run.roz ? ' <span style="color:#d64545">●</span> front turn <span style="color:#c2187a">●</span> phantom'
+             : (d.world.marks.length ? ' <span style="color:#f07a1a">▲</span> cone' : '') + (run.cycles.some(c => c.det) ? ' <span style="color:#f07a1a">○</span> seen' : '')) +
+    (fc ? ' · cycle ' + fc.n + (err != null ? ', off by ' + Math.round(err) + ' mm' : '') : '');
+}
+
+(function mapEvents() {
+  const cv = MAP.el;
+  const pos = ev => { const b = cv.getBoundingClientRect(); return [ev.clientX - b.left, ev.clientY - b.top]; };
+  const current = () => MAP.view || mapFit(mapData(run), cv.clientWidth, cv.clientHeight);
+  cv.addEventListener('wheel', ev => {
+    if (!run || !MAP.toWorld) return;
+    ev.preventDefault();
+    const [px, py] = pos(ev), [wx, wy] = MAP.toWorld(px, py), v = current();
+    const k = Math.exp(-ev.deltaY * 0.0015), scale = Math.max(0.0005, Math.min(3, v.scale * k));
+    const W = cv.clientWidth, H = cv.clientHeight;
+    MAP.view = { scale, cx: wx - (px - W / 2) / scale, cy: wy - (py - H / 2) / scale };
+    requestDraw();
+  }, { passive: false });
+  cv.addEventListener('mousedown', ev => { if (run) MAP.drag = { start: pos(ev), v: Object.assign({}, current()), moved: false }; });
+  window.addEventListener('mousemove', ev => {
+    if (!MAP.drag) return;
+    const [px, py] = pos(ev), dx = px - MAP.drag.start[0], dy = py - MAP.drag.start[1];
+    if (Math.abs(dx) + Math.abs(dy) > 3) MAP.drag.moved = true;
+    if (!MAP.drag.moved) return;
+    document.getElementById('mapFollow').checked = false;     // panning by hand: stop following
+    MAP.view = { scale: MAP.drag.v.scale, cx: MAP.drag.v.cx - dx / MAP.drag.v.scale, cy: MAP.drag.v.cy - dy / MAP.drag.v.scale };
+    requestDraw();
+  });
+  window.addEventListener('mouseup', ev => {
+    const drag = MAP.drag;
+    MAP.drag = null;
+    if (!drag || drag.moved || !run || !MAP.toScreen) return;
+    // a click: select the nearest cycle on the path (the true path if there is one)
+    const [px, py] = pos(ev), d = mapData(run);
+    const arr = d.hasTruth ? d.truth : d.dr;
+    let best = -1, bestD = 14 * 14;
+    for (let k = 0; k < d.idx.length; k++) {
+      if (!isFinite(arr[2 * k])) continue;
+      const [X, Y] = MAP.toScreen(arr[2 * k], arr[2 * k + 1]);
+      const dd = (X - px) ** 2 + (Y - py) ** 2;
+      if (dd < bestD) { bestD = dd; best = d.idx[k]; }
+    }
+    if (best >= 0) selectCycle(best);
+  });
+  cv.addEventListener('dblclick', () => { MAP.view = null; requestDraw(); });
+  document.getElementById('mapBtn').onclick = () => { MAP.shown = !MAP.shown; requestDraw(); };
+  const follow = document.getElementById('mapFollow');
+  follow.checked = localStorage.getItem('rozMapFollow') === '1';
+  follow.onchange = () => { localStorage.setItem('rozMapFollow', follow.checked ? '1' : '0'); requestDraw(); };
+  const compact = document.getElementById('compact');
+  const saved = localStorage.getItem('rozCompact');
+  compact.checked = saved == null ? window.innerWidth < 1500 : saved === '1';
+  compact.onchange = () => {
+    localStorage.setItem('rozCompact', compact.checked ? '1' : '0');
+    if (!run) return;
+    lanes = makeLanes(run);
+    layout();
+  };
+  new ResizeObserver(() => requestDraw()).observe(MAP.pane);
+  initSplitter();
+})();
+
+// =============================================================================
+
+const live = { es: null, url: null, cur: null, link: null, dirty: false, count: 0, rateT: 0, rateN: 0, rate: 0,
+               lastOutside: '', timer: null };
+
+function liveStatus() {
+  const el = document.getElementById('liveStatus');
+  if (!live.es) { el.textContent = ''; return; }
+  const open = live.es.readyState === 1;
+  if (open) live.everOpen = true;
+  const slow = !open && performance.now() - live.startedAt > 3000;
+  let t = open ? '● live' : slow
+    ? '○ no receiver at ' + live.url + ': run python3 -m roz --sim --live, or python3 -m roz.receiver --live (--host localhost for a sim run)'
+    : '○ connecting to ' + live.url;
+  if (open) {
+    t += live.link === false ? ' · robot link down (is the receiver\'s --host right? localhost for a sim)' : live.link ? ' · robot connected' : ' · waiting for the robot';
+    if (live.cur && !live.cur.end) t += ' · ' + live.cur.cycles.length + ' cycles · ' + live.rate + '/s';
+    else if (live.cur && live.cur.end) t += ' · run ended, waiting for the next';
+    else t += ' · waiting for a run';
+    if (live.lastOutside) t += ' · ' + live.lastOutside;
+  }
+  el.textContent = t;
+  el.style.color = open ? (live.link === false ? '#c03636' : live.link ? '#2e7d4f' : '#b7791f') : slow ? '#c03636' : '#9aa0a6';
+  el.style.whiteSpace = 'normal';
+}
+
+// Replay: plays a finished run back in real time (or faster), moving the selection through it as if
+// it were arriving live. The map and Roz follow the exact cycle; the timeline selects its second,
+// or the cycle itself if that second is expanded, and keeps it in view.
+const replay = { active: false, i: 0, t0: 0, ms0: 0, speed: 1, frame: null, mine: null };
+
+function replayStartIndex() {
+  if (!selected) return 0;
+  if (selected.t === 'c') return selected.i;
+  if (selected.t === 'e') { const e = run.events[selected.e]; return e && e.cycle >= 0 ? e.cycle : 0; }
+  return Math.min(run.cycles.length - 1, run.secC0[selected.s] || 0);
+}
+
+function startReplay() {
+  if (!run || run.kind !== 'cycle' || !run.cycles.length || (run.src && run.src.live)) return;
+  let i = replayStartIndex();
+  if (i >= run.cycles.length - 1) i = 0;                 // at the end: from the start again
+  Object.assign(replay, { active: true, i, t0: performance.now(), ms0: run.cycles[i].ms,
+                          speed: Number(document.getElementById('replaySpeed').value) || 1 });
+  replayShow();
+  document.getElementById('replayBtn').textContent = '■ Stop';
+  replay.frame = requestAnimationFrame(replayFrame);
+}
+
+function stopReplay() {
+  if (replay.frame) cancelAnimationFrame(replay.frame);
+  const was = replay.active;
+  replay.active = false; replay.frame = null; replay.mine = null;
+  document.getElementById('replayBtn').textContent = '▶ Replay';
+  if (was) { document.getElementById('status').textContent = ''; requestDraw(); }
+}
+
+function replayShow() {
+  const c = run.cycles[replay.i], s = run.sec(c.ms);
+  select(expanded.has(s) ? { t: 'c', s, i: replay.i } : { t: 's', s }, true);
+  replay.mine = selected;
+  const w = run.wall(c.ms);
+  document.getElementById('status').textContent = '▶ replay ' + (w != null ? fmtWall(w, true) : '+' + ((c.ms - run.t0) / 1000).toFixed(1) + ' s') +
+    (replay.speed !== 1 ? ' at ' + replay.speed + '×' : '');
+}
+
+function replayFrame(now) {
+  replay.frame = null;
+  if (!replay.active || !run) return;
+  if (selected !== replay.mine) {
+    // The selection was moved by hand (a click, the arrow keys): carry on from there.
+    replay.i = replayStartIndex();
+    replay.t0 = now; replay.ms0 = run.cycles[replay.i].ms;
+  }
+  const target = replay.ms0 + (now - replay.t0) * replay.speed;
+  const c = run.cycles;
+  let i = replay.i;
+  while (i + 1 < c.length && c[i + 1].ms <= target) i++;
+  if (i !== replay.i || selected !== replay.mine) { replay.i = i; replayShow(); }
+  if (i >= c.length - 1) { stopReplay(); return; }
+  replay.frame = requestAnimationFrame(replayFrame);
+}
+
+function startLive(url) {
+  stopReplay();
+  stopLive();
+  live.url = url.replace(/\/+$/, '');
+  localStorage.setItem('roz.liveUrl', live.url);
+  live.startedAt = performance.now();
+  live.es = new EventSource(live.url + '/stream');
+  live.es.onopen = liveStatus;
+  live.es.onerror = liveStatus;            // EventSource reconnects by itself
+  live.es.onmessage = ev => { try { liveRecord(JSON.parse(ev.data)); } catch (e) { /* skip a bad record */ } };
+  liveTick();
+  document.getElementById('liveBtn').textContent = 'Stop live';
+  document.getElementById('followBox').style.display = '';
+  document.getElementById('empty').style.display = 'none';
+  liveStatus();
+}
+
+function stopLive() {
+  if (live.es) live.es.close();
+  if (live.timer) clearTimeout(live.timer);
+  live.es = null; live.timer = null;
+  document.getElementById('liveBtn').textContent = 'Live';
+  document.getElementById('followBox').style.display = 'none';
+  liveStatus();
+}
+
+function liveRecord(r) {
+  live.dirty = true;
+  if (r.k === 'link') { live.link = r.up; return; }
+  if (r.k === 'run') {
+    const same = live.cur && live.cur.header && live.cur.header.start === r.start && live.cur.header.ms === r.ms;
+    if (same) {   // the receiver re-sent the whole run (we reconnected): start it again
+      live.cur.cycles = []; live.cur.events = []; live.cur.end = null;
+    } else {
+      live.cur = { file: 'live stream', header: r, cycles: [], events: [], end: null, live: true };
+      loaded.cycleRuns.push(live.cur);
+      live.newRun = true;
+    }
+    live.lastOutside = '';
+    return;
+  }
+  if (r.k === 'c') {
+    if (live.cur && !live.cur.end) { live.cur.cycles.push(r); live.rateN++; }
+    return;
+  }
+  if (r.k === 'ev') {
+    if (live.cur && !live.cur.end) live.cur.events.push(makeEvent(r.ms, r.src || '', r.msg || '', 'live stream'));
+    else live.lastOutside = (r.src ? r.src + ': ' : '') + r.msg;
+    return;
+  }
+  if (r.k === 'end' && live.cur) live.cur.end = r;
+}
+
+// Live redraws at up to LIVE_FPS. A refresh rebuilds the whole run, so it gets slower as the run
+// grows (about 15 ms at 8,000 cycles): the next one waits at least LIVE_SPARE times as long as the
+// last took, which keeps the page responsive on long runs.
+const LIVE_FPS = 10, LIVE_SPARE = 3;
+function liveTick() {
+  const t0 = performance.now();
+  try { liveRefresh(); } finally {
+    const took = performance.now() - t0;
+    if (live.es) live.timer = setTimeout(liveTick, Math.max(1000 / LIVE_FPS, LIVE_SPARE * took));
+  }
+}
+
+function liveRefresh() {
+  const now = performance.now();
+  if (now - live.rateT >= 2000) { live.rate = Math.round(live.rateN * 1000 / Math.max(1, now - live.rateT)); live.rateN = 0; live.rateT = now; }
+  liveStatus();
+  if (!live.dirty || !live.cur) return;
+  live.dirty = false;
+  const idx = runs.findIndex(r => r.src === live.cur);
+  const fresh = cycleRunObject(live.cur, new Set());
+  const watching = run && run.src === live.cur;
+  if (idx >= 0) runs[idx] = fresh; else runs.unshift(fresh);
+  if (live.newRun || idx < 0) {
+    live.newRun = false;
+    // a new run: switch to it if following, or if nothing (or an older live run) is open
+    if (document.getElementById('follow').checked || !run || (run.src && run.src.live)) {
+      fillRunMenu();
+      document.getElementById('runSelect').value = runs.indexOf(fresh);
+      selectRun(fresh);
+      followBottom();
+      return;
+    }
+    fillRunMenu();
+    return;
+  }
+  const opt = document.getElementById('runSelect').options[runs.indexOf(fresh)];
+  if (opt) opt.textContent = runLabel(fresh);
+  if (!watching) return;
+  // Swap the open run for the fresh one, keeping expansions, selection and scroll.
+  const keepTop = scroller.scrollTop;
+  run = fresh;
+  ensureAnalysis(run);
+  buildCycleEvents();
+  lanes = makeLanes(run);
+  if (selected && selected.t === 'e') selected = { t: 's', s: selected.s };
+  buildRows();
+  layout();
+  showSummary();
+  if (!selected) showDetail();
+  if (document.getElementById('follow').checked) followBottom();
+  else scroller.scrollTop = keepTop;
+}
+
+function followBottom() {
+  scroller.scrollTop = scroller.scrollHeight;
+  requestDraw();
+}
+
+document.getElementById('replayBtn').addEventListener('click', () => replay.active ? stopReplay() : startReplay());
+document.getElementById('replaySpeed').addEventListener('change', () => {
+  if (!replay.active) return;
+  replay.speed = Number(document.getElementById('replaySpeed').value) || 1;
+  replay.t0 = performance.now(); replay.ms0 = run.cycles[replay.i].ms;   // the new speed from here
+  replayShow();
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key !== ' ' || !run || ['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(ev.target.tagName)) return;
+  if (document.getElementById('replayBox').style.display === 'none') return;
+  ev.preventDefault();
+  replay.active ? stopReplay() : startReplay();
+});
+document.getElementById('liveBtn').addEventListener('click', () => {
+  if (live.es) { stopLive(); return; }
+  const served = location.protocol.startsWith('http');
+  const def = served ? location.origin : (localStorage.getItem('roz.liveUrl') || 'http://localhost:8765');
+  const url = served ? def : prompt('Live stream from (python3 -m roz.receiver --live):', def);
+  if (url) startLive(url);
+});
+
+showDetail();
+// timeline.html?file=a.jsonl&file=b.log (served over HTTP, as by python3 -m http.server): open those.
+const fileParams = new URLSearchParams(location.search).getAll('file');
+if (fileParams.length) {
+  Promise.all(fileParams.map(u => fetch(u).then(res => { if (!res.ok) throw new Error(u + ': ' + res.status); return res.text(); })
+    .then(t => new File([t], decodeURIComponent(u.split('/').pop())))))
+    .then(loadFiles, e => { document.getElementById('status').textContent = String(e); });
+}
+// Served by a live receiver (Roz's: http://localhost:8765/): go live straight away.
+else if (location.protocol.startsWith('http') && !/[?&]nolive\b/.test(location.search)) startLive(location.origin);
+</script>
+</body>
+</html>

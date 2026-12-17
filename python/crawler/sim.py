@@ -31,6 +31,7 @@ import random
 
 from autonomy.geometry import wrap360, wrap180, offset, LocalFrame, heading_difference
 from autonomy.world import GPSFix, Detection, RangeReading
+from autonomy import log as text_log
 from autonomy.log import log
 
 from .config import CONFIG, PROFILE
@@ -553,6 +554,7 @@ class SimCrawler:
         self.world = load_world(world) if isinstance(world, str) else world
         self.rng = random.Random(seed)
         self.clock = SimClock(0.0)
+        text_log.configure(clock=self.clock)      # the text log on sim time, as the cycle log is
         self.course = Course(self.world)
         self.physics = CrawlerPhysics(self.course, self.world['start'], self.rng)
         self.firmware = Firmware(self.clock, echo=echo_firmware)
@@ -578,6 +580,7 @@ class SimCrawler:
         self.urc = urc_script(fw.uart(4), self.clock) if urc_script else None
         self.next_board = 0.0
         self.path = []
+        self.platform.sim_log = SimLog(self)
 
     def step_physics(self):
         self.physics.step(self.PHYSICS_DT, self.motor_servo.pulse_us, self.steering_servo.pulse_us)
@@ -597,6 +600,35 @@ class SimCrawler:
     def truth(self):
         p = self.physics
         return {'x': round(p.x, 3), 'y': round(p.y, 3), 'heading': round(p.heading, 1), 'speed': round(p.speed, 3)}
+
+
+class SimLog:
+    """What the cycle log gets from the simulator: the world (the header's `sim`) and each
+    tick's true pose and whether the body hit something (the run viewer draws both)."""
+
+    def __init__(self, sim):
+        self.sim = sim
+        self.bumps = sim.physics.bumps
+
+    def header(self):
+        w, mm = self.sim.world, (lambda v: int(round(v * 1000)))
+        return {'world': {
+            'name': w.get('name'),
+            'walls': [[mm(v) for v in wall] for wall in w['walls']],
+            'posts': [[mm(x), mm(y), mm(r)] for x, y, r in w['trees']],
+            'areas': [[mm(x), mm(y), mm(r)] for x, y, r in w['rough']],
+            'marks': [{'x': mm(c[0]), 'y': mm(c[1]), 'name': str(c[2]) if len(c) > 2 else str(i + 1), 'kind': 'cone'}
+                      for i, c in enumerate(w['cones'])] +
+                     [{'x': mm(d[0]), 'y': mm(d[1]), 'name': 'decoy', 'kind': 'decoy'} for d in w['decoys']],
+            'start': [mm(w['start'][0]), mm(w['start'][1]), w['start'][2]]}}
+
+    def cycle(self):
+        p = self.sim.physics
+        record = {'true': [int(round(p.x * 1000)), int(round(p.y * 1000)), round(p.heading, 1)]}
+        if p.bumps != self.bumps:
+            record['bump'] = True
+            self.bumps = p.bumps
+        return record
 
 
 def run_sim(controller_factory, world='park', mission='RoboMagellan', seed=1, seconds=600.0, realtime=False,

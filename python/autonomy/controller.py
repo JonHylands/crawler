@@ -5,16 +5,17 @@ Each tick:
   2. handle the URC's packets (only the controlling URC's: control.py);
   3. if a mission is running: Brain.tick (estimator, world model, goal engine, reflexes);
   4. send the Intent to the platform, which turns it into actuator commands;
-  5. log the tick (cycle log), and send telemetry to the URC every TELEMETRY_S.
+  5. log the tick (cycle log: cyclelog.py), and send telemetry to the URC every TELEMETRY_S.
 
 Mission time only advances while the mission isn't paused ("safety stops cost nothing":
 RoboMagellan subtracts paused time), so budgets and the mission clock freeze in a pause.
 """
 
-import json
 import os
 import time
 
+from . import cyclelog
+from . import log as text_log
 from .brain import Brain
 from .control import URCControl
 from .engine import Intent
@@ -53,35 +54,6 @@ class Catalog:
         return {'type': 'missions', 'cat': cat or '', 'list': []}
 
 
-class CycleLog:
-    """One JSON object per line: a header, then a record per tick and per event.
-    Written in chunks so the control loop never waits on the disk for long."""
-
-    def __init__(self, path, header):
-        self.path = path
-        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-        self.file = open(path, 'w')
-        self.pending = []
-        self.write(dict({'type': 'header'}, **header))
-
-    def write(self, record):
-        self.pending.append(json.dumps(record, separators=(',', ':')))
-        if len(self.pending) >= 100:
-            self.flush()
-
-    def flush(self):
-        if self.pending:
-            self.file.write('\n'.join(self.pending) + '\n')
-            self.pending = []
-            self.file.flush()
-
-    def close(self, footer=None):
-        if footer:
-            self.write(dict({'type': 'footer'}, **footer))
-        self.flush()
-        self.file.close()
-
-
 class Controller:
 
     TICK_S = 0.05                 # 20 Hz: the platform's STM32 runs its own 50 Hz loop below this
@@ -106,6 +78,8 @@ class Controller:
         self.last_tick = None
         self.next_telemetry = 0.0
         self.cycle_log = None
+        self.range_info = None             # this mission's range sensors (the cycle log's header)
+        self.mission_ticks = 0
         self.last_record = None
         self.finished_result = None
         self.shutdown_requested = False
@@ -172,22 +146,40 @@ class Controller:
         self.paused = True
         self.mission_time = 0.0
         self.finished_result = None
-        log('Mission {} started (paused)'.format(name), 'Mission')
+        self.range_info = None
+        self.mission_ticks = 0
         if self.log_dir:
             stamp = time.strftime('%Y-%m-%d_%H-%M-%S')
             path = os.path.join(self.log_dir, 'runs', '{}_{}.jsonl'.format(stamp, name.replace(' ', '-')))
-            self.cycle_log = CycleLog(path, {'robot': self.profile.name, 'mission': mission.summary(),
-                                             'definition': entry.get('definition'),
-                                             'profile': vars(self.profile), 'tick_s': self.TICK_S})
+            header = {'robot': self.profile.name, 'start': time.strftime('%Y-%m-%dT%H:%M:%S'), 'ms': self.ms(),
+                      'mission': name, 'cat': entry.get('cat') or cat, 'summary': mission.summary(),
+                      'definition': entry.get('definition'), 'profile': vars(self.profile),
+                      'cycle_ms': int(round(self.TICK_S * 1000)), 'frame': 'enu',
+                      'body': cyclelog.default_body(self.profile), 'lanes': cyclelog.default_lanes(self.profile)}
+            header.update(self.platform.log_header())
+            self.cycle_log = cyclelog.CycleLog(path, header)
+            text_log.add_listener(self.log_event)
+        log('Mission {} started (paused)'.format(name), 'Mission')
         return True
+
+    def ms(self):
+        """The cycle log's clock: milliseconds of the controller's clock (on the robot, the
+        monotonic clock the text log's millis field uses, so the two line up)."""
+        return int(round(self.clock() * 1000))
+
+    def log_event(self, owner, message):
+        if self.cycle_log is not None:
+            self.cycle_log.write({'k': 'ev', 'ms': self.ms(), 'src': owner, 'msg': message})
 
     def end_mission(self, reason):
         if self.brain is None:
             return
         log('Mission {} ended: {}'.format(self.mission_name, reason), 'Mission')
         if self.cycle_log is not None:
-            self.cycle_log.close({'reason': reason, 'result': str(self.brain.engine.result),
-                                  'mission': self.brain.mission.summary(), 'world': self.brain.world.summary()})
+            text_log.remove_listener(self.log_event)
+            self.cycle_log.close({'ms': self.ms(), 'reason': reason,
+                                  'result': None if self.brain.engine.result is None else str(self.brain.engine.result),
+                                  'summary': self.brain.mission.summary(), 'world': self.brain.world.summary()})
             self.cycle_log = None
         self.brain = None
         self.paused = True
@@ -209,16 +201,22 @@ class Controller:
         running = not self.paused and not self.brain.finished
         if running:
             self.mission_time += dt
+        # The brain sees the sensors as they're logged, so a replay gives it exactly the same.
+        if self.range_info is None:
+            self.range_info = cyclelog.range_info(sensors)
+            if self.cycle_log is not None:
+                self.cycle_log.header.update(self.range_header())
+        readings = cyclelog.sensors_record(sensors, self.range_info)
+        sensors = cyclelog.sensors_from_record(readings, self.range_info)
         intent, record = self.brain.tick(sensors, self.mission_time, run=running)
         self.platform.command(intent, sensors, self.brain.snapshot.pose.heading)
         self.last_record = record
         self.ticks += 1
         if self.cycle_log is not None:
-            self.cycle_log.write({'type': 'tick', 't': round(sensors.t, 3), 'mt': round(self.mission_time, 3),
-                                  'run': running, 'sensors': sensors.to_dict(),
-                                  'pose': self.brain.pose_record(), 'out': record})
+            self.cycle_log.write(self.cycle_record(readings, running, record))
+        self.mission_ticks += 1
         for event in record.get('events', []):
-            log('{} {} {}'.format(event['event'], event.get('goal', ''), event.get('reason', '')).strip(), 'Engine')
+            log(cyclelog.engine_event_text(event), 'Engine')
         if record.get('finished') and self.finished_result is None:
             self.finished_result = self.brain.engine.result
             log('Mission finished: {}'.format(self.finished_result), 'Mission')
@@ -227,17 +225,52 @@ class Controller:
             self.send(self.telemetry(sensors, record))
         return record
 
+    def range_header(self):
+        info = self.range_info
+        lanes = self.platform.log_range_lanes(info)
+        return {'ranges': [i['name'] for i in info], 'range_info': info,
+                'range_lanes': lanes if lanes is not None else cyclelog.default_range_lanes(info, self.profile)}
+
+    def target(self):
+        """The mission's current target: (name, [x, y] in the estimate's frame) or (None, None)."""
+        mission = self.brain.mission
+        if mission.current is None:
+            return None, None
+        return mission.current.name, list(self.brain.snapshot.world.corrected(mission.current.x, mission.current.y))
+
+    def cycle_record(self, readings, running, record):
+        s = self.brain.snapshot
+        stack = record.get('stack') or []
+        top = stack[-1] if stack else None
+        nav = ('Paused' if record.get('paused') else 'Finished' if record.get('finished') else
+               top['name'] + (' (' + top['phase'] + ')' if top.get('phase') else '') if top else 'Idle')
+        layer = record.get('layer')
+        final = record.get('final') or {}
+        c = {'k': 'c', 'ms': self.ms(), 'n': self.mission_ticks, 'mt': round(self.mission_time, 3), 'run': running,
+             'nav': nav, 'dec': layer if layer not in (None, 'navigator') else None,
+             'spd': final.get('speed', 0.0), 'hdg': final.get('heading'), 'why': final.get('reason'),
+             'heading': round(s.pose.heading, 1), 'pos': [int(round(s.pose.x * 1000)), int(round(s.pose.y * 1000))],
+             'local': [int(round(s.local.x * 1000)), int(round(s.local.y * 1000))],
+             'sigma': int(round(s.position_sigma * 1000))}
+        name, pos = self.target()
+        if name is not None:
+            c['tgt'] = name
+            c['tgt_pos'] = [int(round(pos[0] * 1000)), int(round(pos[1] * 1000))]
+        c.update(readings)
+        c.update(self.platform.log_cycle())
+        c['out'] = record
+        return c
+
     def telemetry(self, sensors, record):
         """The generic run screen's keys (urc_protocol.schema.json: telemetry)."""
         s = self.brain.snapshot
         u = self.profile.telemetry_units
         t = {'heading': round(s.pose.heading, 1), 'pos': [round(s.pose.x * u, 2), round(s.pose.y * u, 2)]}
         stack = record.get('stack') or []
-        mission = self.brain.mission
-        if mission.current is not None:
-            cx, cy = s.world.corrected(mission.current.x, mission.current.y)
-            t['t_pos'] = [round(cx * u, 2), round(cy * u, 2)]
-            t['t_name'] = mission.current.name
+        name, pos = self.target()
+        if name is not None:
+            t['t_pos'] = [round(pos[0] * u, 2), round(pos[1] * u, 2)]
+            t['t_name'] = name
         else:
             t['t_name'] = ''
         top = stack[-1] if stack else None

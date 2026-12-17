@@ -1,0 +1,18 @@
+2026-12-17|16:42:38|0|Crawler|Cone detector: 40 degrees wide
+2026-12-17|16:42:38|150|URC|URC control: nobody -> URC ba:74
+2026-12-17|16:42:38|600|Mission|Mission Yard loop started (paused)
+2026-12-17|16:42:38|2150|URC|Mission running
+2026-12-17|16:42:38|2150|Engine|Mission start: Yard loop
+2026-12-17|16:42:38|2150|Engine|Start Go toward A: mission policy
+2026-12-17|16:42:38|8500|Engine|Succeeded Go toward A: within 1.5 m
+2026-12-17|16:42:38|8500|Engine|Start Go toward B: mission policy
+2026-12-17|16:42:38|23200|Engine|Succeeded Go toward B: within 1.5 m
+2026-12-17|16:42:38|23200|Engine|Start Go toward C: mission policy
+2026-12-17|16:42:38|35550|Engine|Succeeded Go toward C: within 1.5 m
+2026-12-17|16:42:38|35550|Engine|Start Go toward D: mission policy
+2026-12-17|16:42:38|54050|Engine|Succeeded Go toward D: within 1.5 m
+2026-12-17|16:42:38|54050|Engine|Start Go toward Home: mission policy
+2026-12-17|16:42:38|60650|Engine|Succeeded Go toward Home: within 1.5 m
+2026-12-17|16:42:38|60650|Engine|Mission succeeded: all objectives done
+2026-12-17|16:42:38|60650|Mission|Mission finished: succeeded: all objectives done
+2026-12-17|16:42:38|62700|Mission|Mission Yard loop ended: sim ended

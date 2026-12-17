@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 
+from . import cyclelog
 from .brain import Brain
 from .missions import mission_from_dict
 from .robot import RobotProfile
@@ -21,22 +22,30 @@ from .world import Sensors
 
 
 def load(path):
+    """(header, ticks, footer) from a cycle log (cyclelog.py; version 1, the "type" records
+    Crawler wrote before 2026-12-17, too)."""
     header, ticks, footer = None, [], None
     with open(path) as f:
         for line in f:
             if not line.strip():
                 continue
             record = json.loads(line)
-            kind = record.get('type')
-            if kind == 'header':
+            kind = record.get('k') or record.get('type')
+            if kind in ('run', 'header'):
                 header = record
-            elif kind == 'tick':
+            elif kind in ('c', 'tick'):
                 ticks.append(record)
-            elif kind == 'footer':
+            elif kind in ('end', 'footer'):
                 footer = record
     if header is None:
         raise ValueError('{}: no header'.format(path))
     return header, ticks, footer
+
+
+def tick_sensors(header, tick):
+    if 'sensors' in tick:                           # the old format
+        return Sensors.from_dict(tick['sensors'])
+    return cyclelog.sensors_from_record(tick, header['range_info'])
 
 
 def make_brain(header, profile=None, layers=None, monitors=None):
@@ -55,8 +64,7 @@ def replay(header, ticks, brain=None, on_tick=None):
     brain = brain or make_brain(header)
     differences = []
     for i, tick in enumerate(ticks):
-        sensors = Sensors.from_dict(tick['sensors'])
-        intent, record = brain.tick(sensors, tick['mt'], run=tick['run'])
+        intent, record = brain.tick(tick_sensors(header, tick), tick['mt'], run=tick['run'])
         logged = tick['out']
         if on_tick:
             on_tick(i, tick, record)

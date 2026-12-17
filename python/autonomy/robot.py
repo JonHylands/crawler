@@ -64,3 +64,18 @@ class Platform:
 
     def close(self):
         pass
+
+    # -- the cycle log (cyclelog.py) --
+
+    def log_header(self):
+        """Extra header fields for a run's cycle log: a 'body' to draw on the map, signal
+        'lanes', a simulator's 'sim' (its world), ... Robot-specific; {} for none."""
+        return {}
+
+    def log_range_lanes(self, range_info):
+        """The timeline's range lanes (see cyclelog.default_range_lanes), or None for the default."""
+        return None
+
+    def log_cycle(self):
+        """Extra fields for this tick's record (a simulator's 'true' pose and 'bump'); {} for none."""
+        return {}

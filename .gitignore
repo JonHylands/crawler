@@ -6,3 +6,12 @@ squeak/
 __pycache__/
 .pytest_cache/
 python/logs/
+
+# Local files, kept out of git
+rpi4/output.mp4
+stm32f405/colorama.py
+stm32f405/free.py
+
+# No audio in the repo
+*.mp3
+*.wav

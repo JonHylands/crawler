@@ -31,7 +31,9 @@ From this folder:
 Logs go to `logs/`: a text log per day, and in `logs/runs/` a cycle log for each mission: a JSON
 line per tick, with everything the brain saw and decided (`autonomy/cyclelog.py`, in the shared
 format `../viewer/cycle-log-format.md`). Open them in the run timeline viewer,
-`../viewer/timeline.html` (Roz's logs too: `../viewer/README.md`). To replay one through today's code:
+`../viewer/timeline.html` (Roz's logs too: `../viewer/README.md`). The robot also serves the viewer
+live, at `http://<robot>:8765/` (`--live-port 0` turns it off; in the sim, `--sim --live`), so a
+phone or tablet on its network can watch a run as it happens. To replay one through today's code:
 
     python3 -m autonomy.replay logs/runs/<run>.jsonl               # 0 differences = same decisions
     python3 -m autonomy.replay logs/runs/<run>.jsonl --events

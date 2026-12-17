@@ -6,7 +6,12 @@
     python3 -m crawler --sim --mission "Park course" --svg run.svg --seed 3
     python3 -m crawler --sim --web                      # the web URC drives the sim, in real time:
                                                         # http://localhost:8080/ (a phone on the LAN too)
+    python3 -m crawler --sim --live --mission "Park course"   # watch it in the run viewer, in real time:
+                                                        # http://localhost:8765/
     python3 -m crawler --list                           # the missions
+
+On the robot the run viewer is served live at http://<robot>:8765/ (--live-port 0: off), for a
+phone, tablet or laptop on the robot's network.
 
 Logs: logs/YYYY-MM-DD-crawler.log (text) and logs/runs/<start>_<mission>.jsonl (a record per
 tick, for autonomy.replay and the run report).
@@ -21,9 +26,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_WEB_DIR = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'urc-large', 'web'))
 
 
-def make_controller(platform, clock, log_dir, catalog):
+def make_controller(platform, clock, log_dir, catalog, live=None):
     from autonomy.controller import Controller
-    return Controller(platform, catalog, clock=clock, log_dir=log_dir, check_packets=True)
+    return Controller(platform, catalog, clock=clock, log_dir=log_dir, check_packets=True, live=live)
+
+
+def start_live(args, default_host):
+    """The live run viewer (autonomy/live.py), or None if it's off. Returns the hub."""
+    if not args.live_port:
+        return None
+    import socket
+    from autonomy.live import LiveHub, serve_live
+    from autonomy.log import log
+    hub = LiveHub()
+    host = args.live_host or default_host
+    try:
+        server = serve_live(hub, host, args.live_port)
+    except OSError as ex:
+        log('No live viewer on port {}: {}'.format(args.live_port, ex), 'Crawler')
+        return None
+    name = 'localhost' if host in ('127.0.0.1', 'localhost') else socket.gethostname() + '.local'
+    log('Live run viewer: http://{}:{}/'.format(name, server.server_address[1]), 'Crawler')
+    return hub
 
 
 def find_mission(catalog, name):
@@ -51,15 +75,21 @@ def run_sim(args, catalog):
     if args.pause_at is not None:
         options['pause_at'] = args.pause_at
         options['resume_at'] = args.pause_at + 10
-    sim_run, controller = sim.run_sim(lambda platform, clock: make_controller(platform, clock, args.log_dir, catalog),
+    live = start_live(args, '127.0.0.1') if args.live else None
+    if live is not None:
+        print('Live run viewer: http://localhost:{}/'.format(args.live_port))
+    sim_run, controller = sim.run_sim(lambda platform, clock: make_controller(platform, clock, args.log_dir, catalog, live),
                                       world=world, mission=entry['name'] if entry else '', seed=args.seed,
-                                      seconds=args.seconds, realtime=args.realtime or args.web, web=web,
+                                      seconds=args.seconds, realtime=args.realtime or args.web or args.live, web=web,
                                       urc_options=options, echo_firmware=args.echo, camera_fov=args.camera_fov)
     print(json.dumps(summary(sim_run, controller), indent=2))
     if args.svg:
         write_svg(args.svg, sim_run, controller)
         print('Wrote', args.svg)
     controller.end_mission('sim ended')         # closes the cycle log with its end record
+    if live is not None:
+        import time
+        time.sleep(2.0)                          # let the live viewers get the end record before the server goes
 
 
 def run_robot(args, catalog):
@@ -99,7 +129,8 @@ def run_robot(args, catalog):
         web = URCWebServer('CRAWLER', lambda p: None, web_dir=args.web_dir, port=args.web_port)
         web.start()
     platform = CrawlerPlatform(board, gps, perception, web=web)
-    controller = Controller(platform, catalog, log_dir=args.log_dir, check_packets=False)
+    controller = Controller(platform, catalog, log_dir=args.log_dir, check_packets=False,
+                            live=start_live(args, '0.0.0.0'))
     if args.mission:
         cat, entry = find_mission(catalog, args.mission)
         if entry is None:
@@ -140,6 +171,10 @@ def main(argv=None):
     parser.add_argument('--no-camera', action='store_true')
     parser.add_argument('--no-cones', action='store_true', help='the OAK-D for depth only, no cone detector')
     parser.add_argument('--log-dir', default='logs')
+    parser.add_argument('--live', action='store_true', help='sim: serve the live run viewer, and run in real time')
+    parser.add_argument('--live-port', type=int, default=8765, help='the live run viewer\'s port (0: none)')
+    parser.add_argument('--live-host', help='the address it listens on (default: all on the robot, '
+                                            'localhost in the sim; 0.0.0.0 there for a tablet on the LAN)')
     args = parser.parse_args(argv)
     from crawler.catalog import make_catalog
     from autonomy.log import configure

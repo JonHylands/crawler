@@ -19,27 +19,54 @@ VERSION = 2
 
 class CycleLog:
     """Written in chunks, so the control loop never waits on the disk for long. The header can
-    still be filled in (header.update) until the first chunk goes out."""
+    still be filled in (header.update) until complete_header().
+
+    path None: no file. live: a LiveHub (live.py), given every line as it's written (the header
+    once it's complete, then the lines that waited for it)."""
 
     CHUNK = 100
 
-    def __init__(self, path, header):
+    def __init__(self, path, header, live=None):
         self.path = path
-        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-        self.file = open(path, 'w')
+        self.file = None
+        if path is not None:
+            os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+            self.file = open(path, 'w')
         self.header = dict({'k': 'run', 'version': VERSION}, **header)
         self.header_written = False
+        self.live = live
+        self.live_started = False
+        self.live_waiting = []
         self.pending = []
         self.cycles = 0
 
+    def complete_header(self):
+        """The header is final: the live viewers get it now (the file, at the first flush)."""
+        if self.live is not None and not self.live_started:
+            self.live_started = True
+            self.live.publish(json.dumps(self.header, separators=(',', ':')), 'run')
+            for line, kind in self.live_waiting:
+                self.live.publish(line, kind)
+            self.live_waiting = []
+
     def write(self, record):
-        if record.get('k') == 'c':
+        kind = record.get('k')
+        if kind == 'c':
             self.cycles += 1
-        self.pending.append(json.dumps(record, separators=(',', ':')))
-        if len(self.pending) >= self.CHUNK:
-            self.flush()
+        line = json.dumps(record, separators=(',', ':'))
+        if self.live is not None:
+            if self.live_started:
+                self.live.publish(line, kind)
+            else:
+                self.live_waiting.append((line, kind))
+        if self.file is not None:
+            self.pending.append(line)
+            if len(self.pending) >= self.CHUNK:
+                self.flush()
 
     def flush(self):
+        if self.file is None:
+            return
         lines = self.pending
         if not self.header_written:
             lines = [json.dumps(self.header, separators=(',', ':'))] + lines
@@ -50,10 +77,12 @@ class CycleLog:
         self.pending = []
 
     def close(self, footer=None):
+        self.complete_header()
         if footer is not None:
             self.write(dict({'k': 'end', 'cycles': self.cycles, 'dropped': 0}, **footer))
         self.flush()
-        self.file.close()
+        if self.file is not None:
+            self.file.close()
 
 
 # -- the sensors, as logged ------------------------------------------------------------------

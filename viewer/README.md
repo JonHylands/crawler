@@ -51,8 +51,14 @@ For example, from the repository's root:
 - **Replay** plays a run back in real time (or 2× to 10×) from the selected cycle, moving the
   timeline and the map as if it were live. Space starts and stops it.
 - **Live** follows a run as it happens, from a stream of the same records (server-sent events at
-  `/stream`). Roz's receiver serves one (`python3 -m roz.receiver --live`); the shared controller
-  doesn't yet.
+  `/stream`). The shared controller serves the viewer and the stream from the robot itself
+  (`python/autonomy/live.py`): on Crawler, open `http://<robot>:8765/` on a phone, tablet or
+  laptop on the robot's network (the shared WiFi, or the Pi's access point outdoors). It goes live
+  at once, and a viewer that joins mid-run gets the run so far first. In the simulator,
+  `python3 -m crawler --sim --live --mission "Park course"` runs in real time and serves it at
+  `http://localhost:8765/` (`--live-host 0.0.0.0` for a tablet on the LAN). Roz's runs come
+  through its receiver on a desktop (`python3 -m roz.receiver --live`). Scrolling up stops
+  following the newest second; scrolling to the bottom starts again.
 - **Roz only**: the suspected phantom obstacles (◀ suspect ▶, and their magenta events), the
   nose-down pitch setting, the gait and servo tables, and `.notes.json` files with hand-entered
   figures (see `Roz/python/roz/analyse.py`). The toolbar hides them for other robots' runs.

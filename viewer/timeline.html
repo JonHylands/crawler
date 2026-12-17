@@ -2658,7 +2658,7 @@ function liveStatus() {
   if (open) live.everOpen = true;
   const slow = !open && performance.now() - live.startedAt > 3000;
   let t = open ? '● live' : slow
-    ? '○ no receiver at ' + live.url + ': run python3 -m roz --sim --live, or python3 -m roz.receiver --live (--host localhost for a sim run)'
+    ? '○ no live stream at ' + live.url + ' (Crawler: python3 -m crawler serves one on the robot, port 8765; --sim --live in the sim. Roz: python3 -m roz.receiver --live)'
     : '○ connecting to ' + live.url;
   if (open) {
     t += live.link === false ? ' · robot link down (is the receiver\'s --host right? localhost for a sim)' : live.link ? ' · robot connected' : ' · waiting for the robot';
@@ -2857,7 +2857,7 @@ document.getElementById('liveBtn').addEventListener('click', () => {
   if (live.es) { stopLive(); return; }
   const served = location.protocol.startsWith('http');
   const def = served ? location.origin : (localStorage.getItem('roz.liveUrl') || 'http://localhost:8765');
-  const url = served ? def : prompt('Live stream from (python3 -m roz.receiver --live):', def);
+  const url = served ? def : prompt('Live stream from (the robot, http://<robot>:8765, or Roz\'s receiver):', def);
   if (url) startLive(url);
 });
 

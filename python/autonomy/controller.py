@@ -60,7 +60,7 @@ class Controller:
     TELEMETRY_S = 0.2
 
     def __init__(self, platform, catalog, clock=time.monotonic, log_dir=None, layers=None,
-                 monitors=None, check_packets=False, sleep=time.sleep):
+                 monitors=None, check_packets=False, sleep=time.sleep, live=None):
         self.platform = platform
         self.profile = platform.profile
         self.catalog = catalog
@@ -78,6 +78,11 @@ class Controller:
         self.last_tick = None
         self.next_telemetry = 0.0
         self.cycle_log = None
+        self.live = live                   # a live.LiveHub: viewers follow the run as it's logged
+        self.listening = False             # to the text log (its lines become the log's events)
+        if live is not None:
+            text_log.add_listener(self.log_event)
+            self.listening = True
         self.range_info = None             # this mission's range sensors (the cycle log's header)
         self.mission_ticks = 0
         self.last_record = None
@@ -148,17 +153,19 @@ class Controller:
         self.finished_result = None
         self.range_info = None
         self.mission_ticks = 0
-        if self.log_dir:
+        if self.log_dir or self.live is not None:
             stamp = time.strftime('%Y-%m-%d_%H-%M-%S')
-            path = os.path.join(self.log_dir, 'runs', '{}_{}.jsonl'.format(stamp, name.replace(' ', '-')))
+            path = (os.path.join(self.log_dir, 'runs', '{}_{}.jsonl'.format(stamp, name.replace(' ', '-')))
+                    if self.log_dir else None)
             header = {'robot': self.profile.name, 'start': time.strftime('%Y-%m-%dT%H:%M:%S'), 'ms': self.ms(),
                       'mission': name, 'cat': entry.get('cat') or cat, 'summary': mission.summary(),
                       'definition': entry.get('definition'), 'profile': vars(self.profile),
                       'cycle_ms': int(round(self.TICK_S * 1000)), 'frame': 'enu',
                       'body': cyclelog.default_body(self.profile), 'lanes': cyclelog.default_lanes(self.profile)}
             header.update(self.platform.log_header())
-            self.cycle_log = cyclelog.CycleLog(path, header)
-            text_log.add_listener(self.log_event)
+            self.cycle_log = cyclelog.CycleLog(path, header, live=self.live)
+            if not self.listening:
+                text_log.add_listener(self.log_event)
         log('Mission {} started (paused)'.format(name), 'Mission')
         return True
 
@@ -168,15 +175,19 @@ class Controller:
         return int(round(self.clock() * 1000))
 
     def log_event(self, owner, message):
+        record = {'k': 'ev', 'ms': self.ms(), 'src': owner, 'msg': message}
         if self.cycle_log is not None:
-            self.cycle_log.write({'k': 'ev', 'ms': self.ms(), 'src': owner, 'msg': message})
+            self.cycle_log.write(record)
+        elif self.live is not None:
+            self.live.outside(record)
 
     def end_mission(self, reason):
         if self.brain is None:
             return
         log('Mission {} ended: {}'.format(self.mission_name, reason), 'Mission')
         if self.cycle_log is not None:
-            text_log.remove_listener(self.log_event)
+            if not self.listening:
+                text_log.remove_listener(self.log_event)
             self.cycle_log.close({'ms': self.ms(), 'reason': reason,
                                   'result': None if self.brain.engine.result is None else str(self.brain.engine.result),
                                   'summary': self.brain.mission.summary(), 'world': self.brain.world.summary()})
@@ -206,6 +217,7 @@ class Controller:
             self.range_info = cyclelog.range_info(sensors)
             if self.cycle_log is not None:
                 self.cycle_log.header.update(self.range_header())
+                self.cycle_log.complete_header()
         readings = cyclelog.sensors_record(sensors, self.range_info)
         sensors = cyclelog.sensors_from_record(readings, self.range_info)
         intent, record = self.brain.tick(sensors, self.mission_time, run=running)

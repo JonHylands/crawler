@@ -142,8 +142,10 @@ class Controller:
         elif kind == 'MISSION-STARTED':
             self.start_mission(packet.get('mission_name'), packet.get('cat'))
         elif kind == 'MISSION-STATUS':
-            self.paused = bool(packet.get('paused', True))
-            log('Mission {}'.format('paused' if self.paused else 'running'), 'URC')
+            paused = bool(packet.get('paused', True))
+            if paused != self.paused:      # a URC repeats "paused" while paused: log changes only
+                log('Mission {}'.format('paused' if paused else 'running'), 'URC')
+            self.paused = paused
         elif kind == 'MISSION-ENDED':
             self.end_mission('ended from the URC')
         elif kind == 'SENSORS-START' and self.brain is not None:

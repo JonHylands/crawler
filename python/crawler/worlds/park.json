@@ -1,0 +1,11 @@
+{
+  "name": "park",
+  "_comment": "A RoboMagellan-style course in a park: five bonus cones and a final cone, trees, a hedge, a bench, a rough patch, and two orange decoys. Metres east and north of the start; the robot starts facing east.",
+  "start": [0, 0, 90],
+  "cones": [[14.0, 6.0, "1"], [24.5, -7.0, "2"], [36.0, 4.5, "3"], [30.0, 18.0, "4"], [8.0, -16.0, "5"], [46.0, -2.0, "F"]],
+  "trees": [[7.0, 2.5, 0.45], [19.0, 0.5, 0.6], [21.0, 11.0, 0.5], [28.5, -2.5, 0.4], [40.0, 9.0, 0.7], [33.0, -10.0, 0.5], [12.0, -9.0, 0.35]],
+  "walls": [[26.0, 7.0, 32.0, 9.0], [41.0, -8.0, 41.5, 3.0], [16.0, -13.0, 18.0, -13.0]],
+  "rough": [[17.0, -4.0, 1.2]],
+  "decoys": [[25.0, 14.0], [44.0, 12.0]],
+  "gps": {"bias": [1.2, -0.8], "noise": 1.0, "wander": 0.015, "jump_rate": 0.002}
+}

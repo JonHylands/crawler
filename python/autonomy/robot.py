@@ -1,0 +1,66 @@
+"""What the shared layers need from a robot: its profile, and a platform to read and drive.
+
+The shared layers (engine, goals, navigators, subsumption, missions) know nothing about a
+particular robot. A robot package (crawler/, later roz/) supplies:
+
+- a `RobotProfile`: sizes and speeds the goals plan with;
+- a `Platform`: reads `Sensors` each tick, takes an `Intent` (heading and speed), and turns it
+  into actuator commands through its own motion model (Ackermann and ESC, or a gait);
+- its missions (`catalog`), for the URC.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass
+class RobotProfile:
+    name: str = 'ROBOT'
+    length: float = 0.5               # m, bumper to bumper
+    width: float = 0.3
+    front_offset: float = 0.25        # m from the pose's point (the estimator's) to the bumper
+    turn_radius: float = 0.0          # m, smallest turning circle radius; 0: turns in place
+    cruise_speed: float = 0.8         # m/s
+    search_speed: float = 0.5
+    approach_speed: float = 0.35
+    touch_speed: float = 0.12
+    reverse_speed: float = 0.3
+    arrive_radius: float = 1.0        # m: close enough to a waypoint
+    camera_ahead: float = 0.0         # m from the pose's point to the camera (detections are from it)
+    camera_min_range: float = 0.4     # m: closer than this the detector can't see an object
+    object_radius: float = 0.2        # m: a cone at bumper height, for excluding it from avoidance
+    camera_fov: float = 70.0          # degrees
+    camera_range: float = 8.0         # m, how far the object detector is useful
+    touch_range: float = 0.04         # m: the bumper sensor reads this or less on contact
+    slow_range: float = 1.5           # m: avoid obstacles closer than this ahead
+    stop_range: float = 0.15          # m: closer than this ahead, stop and back up
+    rear_stop_range: float = 0.25     # m: reversing, stop closer than this behind
+    stall_seconds: float = 2.5        # commanded to move, no movement for this long: stuck
+    telemetry_units: float = 1.0      # pos in telemetry: metres times this
+
+
+class Platform:
+    """A robot's hardware (or its simulation), seen from the controller."""
+
+    profile = RobotProfile()
+
+    def read(self):
+        """This tick's Sensors."""
+        raise NotImplementedError
+
+    def command(self, intent, sensors, heading=None):
+        """Drive: an Intent from the arbiter, the Sensors it was decided on, and the estimated
+        heading (the frame the Intent's heading is in; None: no estimate, use the IMU's)."""
+        raise NotImplementedError
+
+    def stop(self):
+        raise NotImplementedError
+
+    def urc_packets(self):
+        """Packets from the URC that arrived since the last call (a list of dicts)."""
+        return []
+
+    def send_urc(self, packet):
+        pass
+
+    def close(self):
+        pass

@@ -8,8 +8,8 @@ print('IMU BNO085 Test')
 imu = BNO085_IMU(6)
 
 while True:
-    if imu.ready():
-        imu.update()
+    imu.update()
+    if imu.records:
         print('{} - IMU Pitch: {} Roll: {} Yaw: {}'.format(time.ticks_ms(), imu.pitch, imu.roll, imu.yaw))
 
 

@@ -1,0 +1,13 @@
+{
+  "name": "Out and back",
+  "type": "out-and-back",
+  "start_heading": 0,
+  "time_limit": 300,
+  "dwell": 3,
+  "destination": {
+    "name": "Far fence",
+    "x": 0.5,
+    "y": 20.0
+  },
+  "sim_world": "yard"
+}

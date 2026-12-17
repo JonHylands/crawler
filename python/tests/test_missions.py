@@ -1,0 +1,106 @@
+"""Whole runs in the simulator: the real firmware, the Pi's platform code and the controller,
+with a scripted handheld URC. Slower (a second or two each)."""
+
+import math
+
+import pytest
+
+from autonomy import replay as replay_mod
+from autonomy.controller import Controller
+from crawler import sim as simulation
+from crawler.catalog import make_catalog
+
+
+def run(mission, world, cat, seconds=900, seed=1, log_dir=None, on_tick=None, **urc):
+    catalog = make_catalog()
+    return simulation.run_sim(lambda p, clock: Controller(p, catalog, clock=clock, log_dir=log_dir, check_packets=True),
+                              world=world, mission=mission, seed=seed, seconds=seconds,
+                              urc_options=dict(urc, cat=cat), on_tick=on_tick)
+
+
+@pytest.mark.parametrize('seed', [1, 2])
+def test_robomagellan_touches_every_cone(seed):
+    sim, controller = run('Park course', 'park', 'Courses', seed=seed)
+    assert controller.finished_result is not None and controller.finished_result.ok
+    assert all(c['touched'] for c in sim.course.cones)
+    assert not any(c['knocked'] for c in sim.course.cones)
+    assert sim.urc.problems == [] and controller.packet_problems == []
+    telemetry = sim.urc.telemetry()
+    assert len(telemetry) > 100
+    assert all(p.get('to') == simulation.URC_MAC for p in telemetry)
+
+
+@pytest.mark.parametrize('mission,world,cat', [('Yard loop', 'yard', 'Courses'),
+                                               ('Out and back', 'yard', 'Normal'),
+                                               ('Drive 5 m', 'open', 'Tests')])
+def test_other_missions(mission, world, cat):
+    sim, controller = run(mission, world, cat, seconds=300)
+    assert controller.finished_result is not None and controller.finished_result.ok, controller.finished_result
+    assert sim.urc.problems == []
+
+
+def test_drive_test_distance():
+    sim, controller = run('Drive 5 m', 'open', 'Tests', seconds=60)
+    start = sim.world['start']
+    assert math.hypot(sim.physics.x - start[0], sim.physics.y - start[1]) == pytest.approx(5.0, abs=0.5)
+
+
+def test_pause_stops_the_robot_and_the_clock():
+    speeds = []
+    sim, controller = run('Park course', 'park', 'Courses', seconds=40, pause_at=20.0, resume_at=30.0,
+                          on_tick=lambda s, c: speeds.append((s.clock(), abs(s.physics.speed), c.mission_time)))
+    paused = [(v, mt) for t, v, mt in speeds if 21.5 < t < 30.0]
+    assert max(v for v, _ in paused) < 0.02
+    assert max(mt for _, mt in paused) - min(mt for _, mt in paused) < 0.1     # mission time stood still
+    assert max(v for t, v, _ in speeds if t > 33) > 0.2                         # and it carries on
+
+
+def test_urc_link_loss_stops_the_robot():
+    speeds = []
+    sim, controller = run('Park course', 'park', 'Courses', seconds=50, silent_from=15.0,
+                          on_tick=lambda s, c: speeds.append((s.clock(), abs(s.physics.speed))))
+    assert max(v for t, v in speeds if 5 < t < 15) > 0.3
+    # the last HELLO was at 14 s; the STM32 gives it LINK_TIMEOUT_S (6 s), then a moment to stop
+    assert max(v for t, v in speeds if t > 21.5) < 0.02
+
+
+def test_replay_reproduces_every_decision(tmp_path):
+    run('Park course', 'park', 'Courses', seconds=120, log_dir=str(tmp_path))
+    logs = list((tmp_path / 'runs').glob('*.jsonl'))
+    assert len(logs) == 1
+    header, ticks, footer = replay_mod.load(str(logs[0]))
+    assert len(ticks) > 2000
+    assert replay_mod.replay(header, ticks) == []
+
+
+class FakeWeb:
+    """The web URC server, as the platform sees it: packets arrive on another thread."""
+
+    def __init__(self):
+        self.on_packet = None
+        self.sent = []
+
+    def send(self, packet):
+        self.sent.append(packet)
+
+    def stop(self):
+        pass
+
+
+def test_web_urc_drives_a_mission():
+    web = FakeWeb()
+    script = [(0.2, {'type': 'MISSION-CATEGORIES'}), (0.4, {'type': 'MISSION-LIST', 'cat': 'Tests'}),
+              (0.6, {'type': 'MISSION-STARTED', 'mission_name': 'Drive 5 m', 'cat': 'Tests'}),
+              (1.0, {'type': 'MISSION-STATUS', 'paused': False})]
+
+    def on_tick(sim, controller):
+        while script and sim.clock() >= script[0][0]:
+            web.on_packet(dict(script.pop(0)[1], urc='web-test'))
+
+    catalog = make_catalog()
+    sim, controller = simulation.run_sim(lambda p, clock: Controller(p, catalog, clock=clock, check_packets=True),
+                                         world='open', mission='Drive 5 m', seconds=20, web=web, on_tick=on_tick)
+    types = [p.get('type') for p in web.sent if 'type' in p]
+    assert types[:3] == ['control', 'categories', 'missions']      # every packet got through, not just the first
+    assert controller.finished_result is not None and controller.finished_result.ok
+    assert all(p.get('to') == 'web-test' for p in web.sent if 'type' not in p)

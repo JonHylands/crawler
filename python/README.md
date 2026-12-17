@@ -1,0 +1,106 @@
+# Crawler's controller, and a reusable one for robots like it
+
+Two packages:
+
+- **`autonomy/`**: the robot-independent controller. A goal engine (a stack of goals with
+  budgets, success checked all the way down, and unwinding on conditions). Navigators (small
+  state machines that turn a goal into a heading and speed). Subsumption reflexes under every
+  goal. Monitors (stuck, mission clock, battery). Missions (RoboMagellan, waypoints, out and back,
+  drive test). Also the pose estimator, the world model, the URC protocol and control handover,
+  cycle logs and replay. It knows nothing about Crawler.
+- **`crawler/`**: Crawler itself: the STM32 over the Bioloid bus, GPS, the OAK-D, the Ackermann
+  motion model, the robot's profile, its missions, and a simulator that runs the real STM32
+  firmware.
+
+Another robot (Roz, the next one) needs a `RobotProfile` (sizes, speeds, sensor offsets, turning
+radius; 0 for one that turns in place), a `Platform` (`read()` returns `Sensors`,
+`command(intent)` drives), and a catalog of missions. See `autonomy/robot.py`.
+
+## Running
+
+From this folder:
+
+    python3 -m crawler --list                                # the missions
+    python3 -m crawler --sim --mission "Park course"         # a sim run, as fast as it goes (~7 s)
+    python3 -m crawler --sim --mission "Park course" --seed 3 --svg run.svg
+    python3 -m crawler --sim --web                           # drive the sim from the web URC, in
+                                                             # real time: http://localhost:8080/
+    python3 -m crawler                                       # on the robot: missions from the URC
+    python3 -m crawler --mission "Drive 5 m"                 # on the robot, no URC: starts at once
+
+Logs go to `logs/`: a text log per day, and in `logs/runs/` a JSON line per tick for each mission
+(everything the brain saw and decided). To replay one through today's code:
+
+    python3 -m autonomy.replay logs/runs/<run>.jsonl               # 0 differences = same decisions
+    python3 -m autonomy.replay logs/runs/<run>.jsonl --events
+    python3 -m autonomy.replay logs/runs/<run>.jsonl --at 120 --window 2
+
+The brain reads nothing but what's logged, so a replay is exact. After changing the code,
+replaying a log shows which decisions changed.
+
+Tests (about 7 s; they include whole sim missions and the firmware's safety rules):
+
+    python3 -m pytest tests
+
+Missions are JSON files in `crawler/missions/` and `~/crawler-missions/`. Positions are given as
+`x`/`y` metres from the start, or as `lat`/`lon`. `sim_world` names the world in
+`crawler/worlds/` the sim uses for that mission.
+
+## What decides what
+
+    URC ──► ESP32 ──UART4──► STM32 ◄──UART1 (Bioloid, device 140)──► Pi: crawler.platform
+                              │                                       │
+                       servos, ESC, RC in                  autonomy.controller → brain
+                       encoder, IMU, ranges                  estimator → world model
+                                                             goal engine → navigator
+                                                             reflexes (arbiter) → intent
+
+The STM32 has the last word, whatever the Pi does. It reads the URC's packets itself:
+
+- no mission: RC (the transmitter drives);
+- mission started or paused: stopped;
+- GO, with Pi commands under 250 ms old, and the URC heard from within 6 s: autonomous.
+
+A web URC's packets never pass through the STM32, so the Pi writes its mission state to the
+`URC_EVENT` register instead. The rules are in `stm32f405/safety.py`, and
+`tests/test_firmware.py` checks them against the real firmware.
+
+## Before the first run on the robot
+
+`crawler/config.py` marks every guessed value **GUESS**. To measure them:
+
+1. **Encoder.** Run "Drive 5 m", then measure how far it really went. Fix
+   `counts_per_metre`, and flip `encoder_sign` if the odometer counts down going forward.
+2. **IMU yaw sign.** Turn the robot clockwise by hand. The telemetry heading must go up;
+   if it doesn't, flip `imu_yaw_sign`.
+3. **Steering sign and trim.** A positive steer must turn right. If it doesn't, flip
+   `steering_sign`.
+4. **Throttle.** Set `throttle_deadband` to the percentage at which the wheels just start
+   to turn, and `full_throttle_speed` to the speed at 100 %.
+5. **Sensor positions.** Measure `front_ahead`, `rear_behind` and `camera_ahead` from the
+   rear axle, and point the `rear_bearings` sensors where they really aim.
+6. **Bumper contact.** Measure the VL6180X's reading with the bumper just touching a cone,
+   and set `touch_range` to it.
+7. **Camera.** Set `camera_height` and `camera_tilt`, then run the bring-up check below.
+
+## The OAK-D Lite
+
+Cones come from [ConeSlayer](https://github.com/mkrupczak3/Coneslayer), a YOLOv7-tiny cone
+detector (GPL-3.0) that runs on the camera. The depth grid is the obstacle layer. Only metadata
+crosses the USB, never images, so the Pi's CPU stays free. To get the model, then check the
+camera:
+
+    python3 -m crawler.oak --fetch       # once: ~12 MB to ~/crawler-models/coneslayer/
+    python3 -m crawler.oak               # prints the depth sectors and the cones it sees
+
+1. Put the robot on flat, open ground. Every sector must show `.` (nothing).
+2. If every sector shows a range instead, the ground is being seen as an obstacle. The likely
+   cause is the y sign (DepthAI v2 reports y up): try `--y-down`, and if that fixes it, set
+   `camera_y_down`. Otherwise check `--tilt` and `--height`.
+3. Stand a cone 1 m, 3 m and 6 m ahead and check the ranges. Past about 6 m, range comes from
+   the box's height, which assumes 18-inch cones (`cone_height`).
+
+`camera_view` is `crop` (the detector sees about 40 degrees, at the shape it was trained on) or
+`full` (about 69 degrees, with cones squashed thinner). The sim's `--camera-fov 40` or `69`
+tries each; the course works with both in the sim, so try both on real cones. The world model
+uses the detector's real field of view, taken from the camera's calibration.

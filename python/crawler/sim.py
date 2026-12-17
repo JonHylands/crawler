@@ -1,0 +1,631 @@
+"""Crawler in a simulated outdoor course (the Crawler counterpart of Roz's world sim).
+
+As in Roz's python/roz/world.py, everything above the hardware runs unchanged: the
+controller, the goal engine, the platform and the Pi's Bioloid packets. Here the STM32's own
+firmware runs too (crawler_board.py, bus_device.py, urc_link.py, safety.py, via firmware.py),
+on simulated devices, so the modes, the command watchdog and the URC mailbox are the board's.
+
+    world       a course: cones, trees and posts, hedges (walls), rough patches that stall the
+                wheels, decoys the cone detector may mistake for cones, and GPS error
+    physics     a bicycle model with the Capra's wheelbase and steering lock, a lagging ESC,
+                wheels that stall against obstacles and in rough ground
+    devices     encoder, BNO085 (in its own yaw frame), VL6180X bumper, three rear VL53L1X,
+                RC receiver (no transmitter), steering servo and ESC: the firmware's interfaces
+    GPS         5 Hz fixes with a slowly wandering bias, noise and the odd multipath jump
+    camera      cone detections (field of view, range, line of sight, misses, noise, decoys)
+                and depth sectors like perception.depth_sectors gives on the robot
+    URC         a scripted handheld on the ESP32's UART: HELLO every 2 s, opens the mission,
+                then GO; or the web URC (--web), through the Pi as on the robot
+
+World files are JSON, metres and compass degrees, x east and y north of the start:
+
+    {"name": "park", "start": [0, 0, 90],
+     "cones": [[x, y, "name"], ...], "trees": [[x, y, r], ...], "walls": [[x1, y1, x2, y2], ...],
+     "rough": [[x, y, r], ...], "decoys": [[x, y], ...], "gps": {"bias": [dx, dy], "noise": 1.0}}
+"""
+
+import json
+import math
+import os
+import random
+
+from autonomy.geometry import wrap360, wrap180, offset, LocalFrame, heading_difference
+from autonomy.world import GPSFix, Detection, RangeReading
+from autonomy.log import log
+
+from .config import CONFIG, PROFILE
+from .firmware import Firmware, SimClock
+from .bioloid import BioloidMaster
+from .stm32 import STM32Board
+from .platform import CrawlerPlatform
+
+WORLD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'worlds')
+URC_MAC = '28:84:85:87:ba:74'
+SIM_ORIGIN = (43.2557, -79.8711)        # anywhere will do: the sim's GPS is relative to this
+
+
+# -- the world -----------------------------------------------------------------
+
+def load_world(name_or_path):
+    path = name_or_path
+    if not os.path.exists(path):
+        path = os.path.join(WORLD_DIR, name_or_path + '.json')
+    with open(path) as f:
+        w = json.load(f)
+    w.setdefault('cones', [])
+    w.setdefault('trees', [])
+    w.setdefault('walls', [])
+    w.setdefault('rough', [])
+    w.setdefault('decoys', [])
+    w.setdefault('gps', {})
+    w.setdefault('start', [0, 0, 0])
+    return w
+
+
+CONE_RADIUS = 0.15                  # a traffic cone's base, roughly
+BODY_RADIUS = 0.22                  # Crawler, for hitting things: a circle round the front axle...
+BODY_CENTRE_AHEAD = 0.12            # ...this far ahead of the rear axle (the pose's point)
+BUMPER_AHEAD = 0.34                 # the VL6180X, from the rear axle: the front of the body circle
+REAR_BEHIND = 0.15                  # the rear VL53L1X, behind the rear axle
+WHEELBASE = 0.313                   # Axial Capra
+
+
+def _ray_circle(px, py, dx, dy, cx, cy, r):
+    fx, fy = px - cx, py - cy
+    b = fx * dx + fy * dy
+    c = fx * fx + fy * fy - r * r
+    disc = b * b - c
+    if disc < 0:
+        return None
+    t = -b - math.sqrt(disc)
+    if t < 0:
+        t = -b + math.sqrt(disc)
+        if t < 0:
+            return None
+        return 0.0                  # inside it
+    return t
+
+
+def _ray_segment(px, py, dx, dy, x1, y1, x2, y2):
+    ex, ey = x2 - x1, y2 - y1
+    denom = dx * ey - dy * ex
+    if abs(denom) < 1e-9:
+        return None
+    t = ((x1 - px) * ey - (y1 - py) * ex) / denom
+    u = ((x1 - px) * dy - (y1 - py) * dx) / denom
+    if t >= 0 and 0 <= u <= 1:
+        return t
+    return None
+
+
+def _point_segment(px, py, x1, y1, x2, y2):
+    ex, ey = x2 - x1, y2 - y1
+    l2 = ex * ex + ey * ey
+    u = 0.0 if l2 == 0 else max(0.0, min(1.0, ((px - x1) * ex + (py - y1) * ey) / l2))
+    return math.hypot(px - (x1 + u * ex), py - (y1 + u * ey))
+
+
+class Course:
+    """The world's geometry: what blocks rays and bodies."""
+
+    def __init__(self, world):
+        self.world = world
+        self.cones = [{'x': c[0], 'y': c[1], 'name': str(c[2]) if len(c) > 2 else str(i + 1),
+                       'touched': False, 'knocked': False} for i, c in enumerate(world['cones'])]
+        self.trees = world['trees']
+        self.walls = world['walls']
+        self.rough = world['rough']
+        self.decoys = world['decoys']
+
+    def ray(self, x, y, heading, max_range, cones=True):
+        """Distance along a compass heading to the first thing in the way, or None."""
+        h = math.radians(heading)
+        dx, dy = math.sin(h), math.cos(h)
+        best = None
+        for tx, ty, r in self.trees:
+            t = _ray_circle(x, y, dx, dy, tx, ty, r)
+            if t is not None and (best is None or t < best):
+                best = t
+        if cones:
+            for c in self.cones:
+                if c['knocked']:
+                    continue
+                t = _ray_circle(x, y, dx, dy, c['x'], c['y'], CONE_RADIUS)
+                if t is not None and (best is None or t < best):
+                    best = t
+        for x1, y1, x2, y2 in self.walls:
+            t = _ray_segment(x, y, dx, dy, x1, y1, x2, y2)
+            if t is not None and (best is None or t < best):
+                best = t
+        if best is not None and best <= max_range:
+            return best
+        return None
+
+    def clearance(self, x, y):
+        """(distance from (x, y) to the nearest obstacle surface, the cone if it's a cone)."""
+        best, cone = float('inf'), None
+        for tx, ty, r in self.trees:
+            best = min(best, math.hypot(x - tx, y - ty) - r)
+        for x1, y1, x2, y2 in self.walls:
+            best = min(best, _point_segment(x, y, x1, y1, x2, y2))
+        for c in self.cones:
+            if c['knocked']:
+                continue
+            d = math.hypot(x - c['x'], y - c['y']) - CONE_RADIUS
+            if d < best:
+                best, cone = d, c
+        return best, cone
+
+    def in_rough(self, x, y):
+        return any(math.hypot(x - rx, y - ry) < r for rx, ry, r in self.rough)
+
+    def visible(self, x, y, tx, ty, ignore_cone=None):
+        d = math.hypot(tx - x, ty - y)
+        h = math.degrees(math.atan2(tx - x, ty - y))
+        hit = self.ray(x, y, h, d, cones=False)
+        if hit is not None and hit < d - 0.2:
+            return False
+        for c in self.cones:
+            if c is ignore_cone or c['knocked']:
+                continue
+            t = _ray_circle(x, y, math.sin(math.radians(h)), math.cos(math.radians(h)), c['x'], c['y'], CONE_RADIUS)
+            if t is not None and t < d - 0.3:
+                return False
+        return True
+
+
+# -- physics ---------------------------------------------------------------------
+
+class CrawlerPhysics:
+    """Bicycle model: (x, y) is the rear axle's centre, heading true compass degrees."""
+
+    MAX_STEER = 27.0                # degrees of lock at full steering
+    STEER_RATE = 300.0              # degrees per second
+    ESC_LAG = 0.3                   # s
+    FULL_SPEED = 1.6                # m/s at full throttle
+    DEADBAND = 6.0                  # percent
+
+    def __init__(self, course, start, rng):
+        self.course = course
+        self.rng = rng
+        self.x, self.y, self.heading = float(start[0]), float(start[1]), float(start[2])
+        self.speed = 0.0
+        self.steer = 0.0
+        self.wheel_distance = 0.0
+        self.stalled = False
+        self.bumps = 0
+        self.knocks = 0
+        self.stuck_in_rough = False
+        self.touch_events = []
+        self.t = 0.0
+
+    def front(self, ahead=BUMPER_AHEAD):
+        return offset(self.x, self.y, self.heading, ahead)
+
+    def step(self, dt, throttle_us, steering_us):
+        self.t += dt
+        throttle = (throttle_us - 1500) / 5.0 if throttle_us else 0.0
+        steer_cmd = (steering_us - 1500) / 500.0 * self.MAX_STEER if steering_us else 0.0
+        step = self.STEER_RATE * dt
+        self.steer += max(-step, min(step, steer_cmd - self.steer))
+        if abs(throttle) <= self.DEADBAND:
+            target = 0.0
+        else:
+            target = (throttle - math.copysign(self.DEADBAND, throttle)) / (100 - self.DEADBAND) * self.FULL_SPEED
+        self.speed += (target - self.speed) * min(1.0, dt / self.ESC_LAG)
+        if abs(self.speed) < 1e-4:
+            self.speed = 0.0
+            self.stalled = False
+            return
+        dist = self.speed * dt
+        heading_rate = math.degrees(self.speed / WHEELBASE * math.tan(math.radians(self.steer)))
+        new_heading = wrap360(self.heading + heading_rate * dt)
+        mid = self.heading + heading_difference(new_heading, self.heading) / 2
+        nx, ny = offset(self.x, self.y, mid, dist)
+        # Rough ground: going forward into it the wheels dig in; reversing gets out.
+        if self.speed > 0 and self.course.in_rough(*offset(nx, ny, new_heading, BODY_CENTRE_AHEAD)):
+            self.stuck_in_rough = True
+            self.stall()
+            return
+        self.stuck_in_rough = False
+        # Bodies: the circle round the front, and one round the rear for reversing.
+        probe = offset(nx, ny, new_heading, BODY_CENTRE_AHEAD if self.speed > 0 else -REAR_BEHIND)
+        clearance, cone = self.course.clearance(*probe)
+        if clearance < BODY_RADIUS:
+            # A cone touched gently by the bumper counts; pushed hard, it's knocked over.
+            if cone is not None and self.speed > 0:
+                if self.speed > 0.3:
+                    cone['knocked'] = True
+                    self.knocks += 1
+                    self.touch_events.append((self.t, cone['name'], 'knocked'))
+                elif not cone['touched']:
+                    cone['touched'] = True
+                    self.touch_events.append((self.t, cone['name'], 'touched'))
+            self.bumps += 1
+            self.stall()
+            return
+        self.stalled = False
+        self.x, self.y, self.heading = nx, ny, new_heading
+        # The judge's view: the bumper's front within 2 cm of a cone, slowly, is a touch.
+        if self.speed > 0:
+            front_clear, near_cone = self.course.clearance(*self.front())
+            if near_cone is not None and front_clear <= 0.02 and not near_cone['touched'] and self.speed <= 0.3:
+                near_cone['touched'] = True
+                self.touch_events.append((self.t, near_cone['name'], 'touched'))
+        # Wheel slip on loose ground: the encoder runs a little ahead of the ground.
+        self.wheel_distance += dist * (1.0 + 0.03 * self.rng.random())
+
+    def stall(self):
+        self.speed = 0.0
+        self.stalled = True
+
+
+# -- devices, as the firmware sees them -----------------------------------------------
+
+class SimEncoder:
+    def __init__(self, physics, counts_per_metre, sign):
+        self.p = physics
+        self.k = counts_per_metre * sign
+
+    def value(self):
+        return int(round(self.p.wheel_distance * self.k)) % (1 << 31)
+
+
+class SimDecoder:
+    """The RC receiver: no transmitter switched on."""
+    def signal(self):
+        return 0
+
+
+class SimServo:
+    def __init__(self):
+        self.pulse_us = 1500
+
+    def position(self, us):
+        self.pulse_us = max(1000, min(2000, int(us))) if us else 0
+
+
+class SimIMU:
+    """BNO085 in RVC mode: yaw in its own frame (zero where it powered up), sign reversed from compass."""
+
+    def __init__(self, physics, rng, yaw_sign, noise=0.3, drift_per_s=0.01):
+        self.p = physics
+        self.rng = rng
+        self.sign = yaw_sign
+        self.frame = rng.uniform(-180, 180)
+        self.noise = noise
+        self.drift_per_s = drift_per_s
+        self.pitch_centi = self.roll_centi = self.yaw_centi = 0
+
+    def update(self):
+        heading = self.p.heading + self.frame + self.drift_per_s * self.p.t + self.rng.gauss(0, self.noise)
+        yaw = wrap180(heading) * self.sign
+        self.yaw_centi = int(round(wrap180(yaw) * 100))
+        self.pitch_centi = int(round(self.rng.gauss(0, 0.5) * 100))
+        self.roll_centi = int(round(self.rng.gauss(0, 0.5) * 100))
+
+    def age_ms(self):
+        return 8
+
+    @property
+    def yaw(self):
+        return self.yaw_centi / 100.0
+
+    @property
+    def pitch(self):
+        return self.pitch_centi / 100.0
+
+    @property
+    def roll(self):
+        return self.roll_centi / 100.0
+
+
+class SimRange:
+    def __init__(self, physics, course, rng, bearing, ahead, max_m, out_of_range_mm, noise_mm, cone_fov=0.0):
+        self.p = physics
+        self.course = course
+        self.rng = rng
+        self.bearing = bearing
+        self.ahead = ahead
+        self.max_m = max_m
+        self.out_of_range_mm = out_of_range_mm
+        self.noise_mm = noise_mm
+        self.cone_fov = cone_fov
+        self.distance = None
+        self.working = True
+
+    def update(self):
+        x, y = offset(self.p.x, self.p.y, self.p.heading, self.ahead)
+        best = None
+        for spread in ((-self.cone_fov / 2, 0.0, self.cone_fov / 2) if self.cone_fov else (0.0,)):
+            d = self.course.ray(x, y, self.p.heading + self.bearing + spread, self.max_m)
+            if d is not None and (best is None or d < best):
+                best = d
+        if best is None:
+            self.distance = self.out_of_range_mm
+        else:
+            self.distance = max(0, int(round(best * 1000 + self.rng.gauss(0, self.noise_mm))))
+
+    def age_ms(self):
+        return 10
+
+
+# -- the Pi's other sensors -------------------------------------------------------------
+
+class SimGPS:
+    """5 Hz fixes: the truth plus a slowly wandering bias, noise, and rare multipath jumps."""
+
+    def __init__(self, physics, rng, frame, clock, bias=(0.0, 0.0), noise=1.0, wander=0.02, jump_rate=0.002):
+        self.p = physics
+        self.rng = rng
+        self.frame = frame
+        self.clock = clock
+        self.bias = list(bias)
+        self.noise = noise
+        self.wander = wander
+        self.jump_rate = jump_rate
+        self.next_fix = 0.5
+        self.jumps = 0
+
+    def poll(self):
+        t = self.clock()
+        if t < self.next_fix:
+            return None
+        self.next_fix = t + 0.2
+        self.bias[0] += self.rng.gauss(0, self.wander)
+        self.bias[1] += self.rng.gauss(0, self.wander)
+        x = self.p.x + self.bias[0] + self.rng.gauss(0, self.noise)
+        y = self.p.y + self.bias[1] + self.rng.gauss(0, self.noise)
+        if self.rng.random() < self.jump_rate:
+            self.jumps += 1
+            x += self.rng.choice((-1, 1)) * self.rng.uniform(15, 30)
+        lat, lon = self.frame.to_latlon(x, y)
+        speed = abs(self.p.speed) + abs(self.rng.gauss(0, 0.05))
+        course = wrap360(self.p.heading + (180 if self.p.speed < 0 else 0) + self.rng.gauss(0, 3 if speed > 0.4 else 40))
+        return GPSFix(t, lat, lon, 9, 1, 1.1, speed, course)
+
+
+class SimCamera:
+    """The OAK-D: cone detections and depth sectors."""
+
+    COLUMNS = 15
+    HFOV = 72.0
+    DEPTH_MAX = 4.0
+    CAMERA_AHEAD = 0.30
+
+    @property
+    def detect_fov(self):
+        return self.fov
+
+    def __init__(self, physics, course, rng, fov=40.0, max_range=8.0, miss=0.12, decoy_chance=0.3):
+        self.p = physics
+        self.course = course
+        self.rng = rng
+        self.fov = fov
+        self.max_range = max_range
+        self.miss = miss
+        self.decoy_chance = decoy_chance
+
+    def read(self, t, pitch=0.0, roll=0.0):
+        cx, cy = offset(self.p.x, self.p.y, self.p.heading, self.CAMERA_AHEAD)
+        detections = []
+        things = [(c['x'], c['y'], c) for c in self.course.cones if not c['knocked']]
+        things += [(d[0], d[1], 'decoy') for d in self.course.decoys]
+        for x, y, what in things:
+            rng = math.hypot(x - cx, y - cy)
+            if not 0.35 < rng < self.max_range:
+                continue
+            rel = heading_difference(math.degrees(math.atan2(x - cx, y - cy)), self.p.heading)
+            if abs(rel) > self.fov / 2:
+                continue
+            if not self.course.visible(cx, cy, x, y, ignore_cone=what if what != 'decoy' else None):
+                continue
+            if what == 'decoy':
+                if self.rng.random() > self.decoy_chance * 0.3:
+                    continue
+                confidence = self.rng.uniform(0.3, 0.6)
+            else:
+                if self.rng.random() < self.miss + 0.04 * rng:
+                    continue
+                confidence = max(0.3, min(1.0, 1.05 - rng / self.max_range * 0.5 + self.rng.gauss(0, 0.05)))
+            detections.append(Detection('cone', round(rel + self.rng.gauss(0, 1.5), 2),
+                                        round(max(0.2, rng * (1 + self.rng.gauss(0, 0.04)) + self.rng.gauss(0, 0.05)), 3),
+                                        round(confidence, 2)))
+        sectors = []
+        width = self.HFOV / self.COLUMNS
+        for i in range(self.COLUMNS):
+            bearing = -self.HFOV / 2 + width * (i + 0.5)
+            best = None
+            for spread in (-width / 3, 0.0, width / 3):
+                d = self.course.ray(cx, cy, self.p.heading + bearing + spread, self.DEPTH_MAX)
+                if d is not None and (best is None or d < best):
+                    best = d
+            if best is not None:
+                best = round(max(0.2, best + self.rng.gauss(0, 0.03 * best)), 3)
+            sectors.append(RangeReading('depth{}'.format(i), round(bearing, 2), best, self.DEPTH_MAX, width, 'depth',
+                                        self.CAMERA_AHEAD))
+        return detections, sectors
+
+
+# -- the URC ------------------------------------------------------------------------------
+
+class ScriptedURC:
+    """A handheld URC on the ESP32's UART (the bridge adds "urc", its MAC, to every packet)."""
+
+    def __init__(self, uart, clock, mission, cat='Normal', go_after=1.5, pause_at=None, resume_at=None,
+                 silent_from=None, check=True):
+        self.uart = uart
+        self.clock = clock
+        self.mission = mission
+        self.cat = cat
+        self.script = [(0.1, {'type': 'HELLO', 'name': 'URC ba:74'}),
+                       (0.2, {'type': 'MISSION-CATEGORIES'}),
+                       (0.4, {'type': 'MISSION-LIST', 'cat': cat}),
+                       (0.6, {'type': 'MISSION-STARTED', 'mission_name': mission, 'cat': cat}),
+                       (0.6 + go_after, {'type': 'MISSION-STATUS', 'paused': False})]
+        if pause_at is not None:
+            self.script.append((pause_at, {'type': 'MISSION-STATUS', 'paused': True}))
+        if resume_at is not None:
+            self.script.append((resume_at, {'type': 'MISSION-STATUS', 'paused': False}))
+        self.script.sort(key=lambda s: s[0])
+        self.silent_from = silent_from
+        self.next_hello = 2.0
+        self.received = []
+        self.buffer = b''
+        self.problems = []
+        self.check = check
+
+    def send(self, packet):
+        packet = dict(packet, urc=URC_MAC)
+        self.uart.feed((json.dumps(packet, separators=(',', ':')) + '\n').encode())
+
+    def update(self):
+        t = self.clock()
+        silent = self.silent_from is not None and t >= self.silent_from
+        while self.script and self.script[0][0] <= t:
+            _, packet = self.script.pop(0)
+            if not silent:
+                self.send(packet)
+        if t >= self.next_hello:
+            self.next_hello = t + 2.0
+            if not silent:
+                self.send({'type': 'HELLO', 'name': 'URC ba:74'})
+        self.buffer += self.uart.take()
+        while b'\n' in self.buffer:
+            line, self.buffer = self.buffer.split(b'\n', 1)
+            try:
+                packet = json.loads(line)
+            except ValueError:
+                self.problems.append(('not JSON', line[:80]))
+                continue
+            self.received.append((t, packet))
+            if self.check:
+                from autonomy import urc_protocol
+                problems = urc_protocol.check(packet, 'to_urc')
+                if problems:
+                    self.problems.append((packet, problems))
+            if len(line) > 250 and 'type' not in packet:
+                self.problems.append(('telemetry over 250 bytes', len(line)))
+
+    def telemetry(self):
+        return [p for _, p in self.received if 'type' not in p]
+
+
+# -- the Pi's serial port to the simulated STM32 --------------------------------------------------
+
+class FirmwareSerial:
+    """pyserial's interface, wired to the firmware's UART1: each write is answered at once."""
+
+    def __init__(self, uart, board):
+        self.uart = uart
+        self.board = board
+        self.buffer = bytearray()
+        self.timeout = 0.01
+
+    def reset_input_buffer(self):
+        self.buffer.clear()
+
+    def write(self, data):
+        self.uart.feed(data)
+        self.board.service()
+        self.buffer += self.uart.take()
+        return len(data)
+
+    def read(self, n):
+        data = bytes(self.buffer[:n])
+        del self.buffer[:n]
+        return data
+
+    def close(self):
+        pass
+
+
+# -- the whole robot ---------------------------------------------------------------------------------
+
+class SimCrawler:
+    """The simulated robot: physics, firmware and Pi, stepped on one sim clock."""
+
+    PHYSICS_DT = 0.01
+    BOARD_DT = 0.02
+
+    def __init__(self, world='park', seed=1, config=CONFIG, web=None, urc_script=None, echo_firmware=False,
+                 camera_fov=40.0):
+        self.world = load_world(world) if isinstance(world, str) else world
+        self.rng = random.Random(seed)
+        self.clock = SimClock(0.0)
+        self.course = Course(self.world)
+        self.physics = CrawlerPhysics(self.course, self.world['start'], self.rng)
+        self.firmware = Firmware(self.clock, echo=echo_firmware)
+        fw = self.firmware
+        urc = fw.module('urc_link').URCLink(4)
+        device = fw.module('bus_device').BusDevice(1, urc)
+        self.steering_servo, self.motor_servo = SimServo(), SimServo()
+        p, c, r = self.physics, self.course, self.rng
+        self.imu = SimIMU(p, r, config.imu_yaw_sign)
+        front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 3, 25.0)   # the VL6180X sees about 25 degrees
+        back = [SimRange(p, c, r, b, -REAR_BEHIND, 1.3, 0xFFFF, 8, 20) for b in config.rear_bearings]
+        self.board = fw.module('crawler_board').CrawlerBoard(
+            urc, device, SimEncoder(p, config.counts_per_metre, config.encoder_sign), SimDecoder(), SimDecoder(),
+            self.steering_servo, self.motor_servo, self.imu, front, back, read_battery=lambda: 74)
+        self.serial = FirmwareSerial(fw.uart(1), self.board)
+        frame = LocalFrame(*SIM_ORIGIN)
+        gps_cfg = self.world['gps']
+        self.gps = SimGPS(p, r, frame, self.clock, gps_cfg.get('bias', (0.0, 0.0)), gps_cfg.get('noise', 1.0),
+                          gps_cfg.get('wander', 0.02), gps_cfg.get('jump_rate', 0.002))
+        self.camera = SimCamera(p, c, r, fov=camera_fov)      # the detector's view (oak.py: crop ~40)
+        self.stm32 = STM32Board(BioloidMaster(self.serial))
+        self.platform = CrawlerPlatform(self.stm32, self.gps, self.camera, web=web, config=config, clock=self.clock)
+        self.urc = urc_script(fw.uart(4), self.clock) if urc_script else None
+        self.next_board = 0.0
+        self.path = []
+
+    def step_physics(self):
+        self.physics.step(self.PHYSICS_DT, self.motor_servo.pulse_us, self.steering_servo.pulse_us)
+        self.clock.advance(self.PHYSICS_DT)
+        if self.clock() >= self.next_board:
+            self.next_board += self.BOARD_DT
+            self.board.control_cycle()
+        if self.urc is not None:
+            self.urc.update()
+        self.board.service()
+
+    def advance(self, seconds):
+        end = self.clock() + seconds
+        while self.clock() < end - 1e-9:
+            self.step_physics()
+
+    def truth(self):
+        p = self.physics
+        return {'x': round(p.x, 3), 'y': round(p.y, 3), 'heading': round(p.heading, 1), 'speed': round(p.speed, 3)}
+
+
+def run_sim(controller_factory, world='park', mission='RoboMagellan', seed=1, seconds=600.0, realtime=False,
+            web=None, urc_options=None, on_tick=None, echo_firmware=False, camera_fov=40.0):
+    """Run a mission in the sim to the end (or `seconds`). Returns (sim, controller)."""
+    import time as _time
+    options = dict(urc_options or {})
+
+    def script(uart, clock):
+        return ScriptedURC(uart, clock, mission, **options)
+
+    sim = SimCrawler(world, seed, web=web, camera_fov=camera_fov, urc_script=None if web is not None else script,
+                     echo_firmware=echo_firmware)
+    controller = controller_factory(sim.platform, sim.clock)
+    tick = controller.TICK_S
+    wall_start = _time.monotonic()
+    finished_at = None
+    while sim.clock() < seconds:
+        sim.advance(tick)
+        controller.tick()
+        sim.path.append((round(sim.clock(), 2), sim.physics.x, sim.physics.y))
+        if on_tick:
+            on_tick(sim, controller)
+        if controller.finished_result is not None and finished_at is None:
+            finished_at = sim.clock()
+        if finished_at is not None and sim.clock() > finished_at + 2.0 and web is None:
+            break
+        if realtime:
+            delay = sim.clock() - (_time.monotonic() - wall_start)
+            if delay > 0:
+                _time.sleep(delay)
+    return sim, controller

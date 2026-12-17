@@ -1,0 +1,475 @@
+"""The goal vocabulary: a small fixed set, so behaviour stays predictable.
+
+Each goal drives one navigator (navigators.py) or pushes sub-goals, and judges its own
+success. Object-specific details are parameters: "search for cone" is the same goal as
+"search for mailbox" with a different kind.
+
+    GoToward      drive to a point (a target region's centre)
+    GoDistance    drive a distance along a heading
+    Search        look for an object kind within a region (visits viewpoints)
+    Approach      close on a seen object, slowing near it
+    Touch         gentle contact, stopping on the bumper sensor
+    BackOff       reverse away
+    GetUnstuck    escalating escapes (a monitor pushes it)
+    Wait          dwell
+    ConeObjective the cone recipe: go toward, search, approach, touch, back off
+    Visit         go to a waypoint (no object), arrival by position
+"""
+
+import math
+
+from .engine import Goal, Intent, Push, Done, Exclusion, SUCCEEDED, FAILED, TIMED_OUT, ABANDONED
+from .geometry import offset, distance
+from .navigators import (PointNavigator, HeadingNavigator, TrackNavigator, CreepNavigator,
+                         ReverseNavigator, SequenceNavigator)
+
+
+def travel_budget(dist, speed, slack=2.5, extra=20.0):
+    return dist / max(speed, 0.05) * slack + extra
+
+
+class GoToward(Goal):
+    name = 'Go toward'
+
+    def __init__(self, x, y, radius=None, speed=None, label='', budget_s=None):
+        super().__init__(name='Go toward {}'.format(label) if label else None, budget_s=budget_s)
+        self.x, self.y = x, y
+        self.radius = radius
+        self.speed = speed
+
+    def on_start(self, ctx):
+        radius = self.radius if self.radius is not None else ctx.profile.arrive_radius
+        speed = self.speed or ctx.profile.cruise_speed
+        if self.budget_s is None:
+            self.budget_s = travel_budget(ctx.pose.distance_to(self.x, self.y), speed)
+        self.navigator = PointNavigator(self.x, self.y, speed, radius)
+        self.set_phase('driving')
+
+    def succeeded(self, ctx):
+        radius = self.navigator.radius if self.navigator else ctx.profile.arrive_radius
+        if ctx.pose.distance_to(self.x, self.y) <= radius:
+            return 'within {:.1f} m'.format(radius)
+        return None
+
+    def step(self, ctx):
+        intent = self.navigator.step(ctx)
+        if self.navigator.failed:
+            return Done(FAILED, self.navigator.failed)
+        self.set_phase(self.navigator.state)
+        return intent
+
+
+class Visit(GoToward):
+    name = 'Visit'
+
+
+class GoDistance(Goal):
+    name = 'Go distance'
+
+    def __init__(self, dist, heading=None, speed=None, budget_s=None):
+        super().__init__(budget_s=budget_s)
+        self.dist = dist
+        self.heading = heading
+
+        self.speed = speed
+
+    def on_start(self, ctx):
+        self.start_odometer = ctx.snapshot.sensors.odometer
+        heading = self.heading if self.heading is not None else ctx.pose.heading
+        speed = self.speed or ctx.profile.cruise_speed
+        if self.budget_s is None:
+            self.budget_s = travel_budget(self.dist, speed)
+        self.navigator = HeadingNavigator(heading, speed)
+        self.set_phase('driving')
+
+    def succeeded(self, ctx):
+        if abs(ctx.snapshot.sensors.odometer - self.start_odometer) >= self.dist:
+            return 'drove {:.1f} m'.format(self.dist)
+        return None
+
+    def step(self, ctx):
+        return self.navigator.step(ctx)
+
+
+class Wait(Goal):
+    name = 'Wait'
+    normal = frozenset({'stopped'})
+
+    def __init__(self, seconds):
+        super().__init__()
+        self.seconds = seconds
+
+    def succeeded(self, ctx):
+        return 'waited' if ctx.now - self.started >= self.seconds else None
+
+    def step(self, ctx):
+        self.set_phase('waiting')
+        return Intent.stop('waiting')
+
+
+class Search(Goal):
+    """Look for an object kind in a circle. Visits viewpoints (a spiral of points round the
+    centre); succeeds as soon as the world model holds such an object, confident enough,
+    inside the region (checked every tick, so a cone seen on the way pops the whole search)."""
+
+    name = 'Search'
+
+    def __init__(self, kind, x, y, radius, min_confidence=0.5, budget_s=None):
+        super().__init__(name='Search for {}'.format(kind), budget_s=budget_s)
+        self.kind = kind
+        self.x, self.y = x, y
+        self.radius = radius
+        self.min_confidence = min_confidence
+        self.found = None
+
+    def viewpoints(self, ctx):
+        points = [(self.x, self.y)]
+        ring = 3.0
+        while ring <= self.radius + 0.01:
+            count = max(4, int(2 * math.pi * ring / 3.0))
+            start = ctx.pose.bearing_to(self.x, self.y) + 180   # start on the near side
+            for i in range(count):
+                points.append(offset(self.x, self.y, start + 360.0 * i / count, ring))
+            ring += 3.0
+        return points
+
+    def on_start(self, ctx):
+        self.found = None
+        self.points = self.viewpoints(ctx)
+        self.index = 0
+        if self.budget_s is None:
+            self.budget_s = 30 + 12 * len(self.points)
+        self.set_phase('looking')
+
+    def candidate(self, ctx):
+        best = None
+        for obj in ctx.snapshot.objects_of(self.kind, self.min_confidence):
+            if distance(obj.x, obj.y, self.x, self.y) <= self.radius + 2.0:
+                if best is None or obj.confidence > best.confidence:
+                    best = obj
+        return best
+
+    def succeeded(self, ctx):
+        obj = self.candidate(ctx)
+        if obj is not None:
+            self.found = obj
+            return 'found {} {} at {:.1f}, {:.1f}'.format(self.kind, obj.id, obj.x, obj.y)
+        return None
+
+    def step(self, ctx):
+        if self.index >= len(self.points):
+            return Done(FAILED, 'no {} in {:.0f} m of the listed spot'.format(self.kind, self.radius))
+        x, y = self.points[self.index]
+        self.index += 1
+        self.set_phase('viewpoint {}/{}'.format(self.index, len(self.points)))
+        return Push(GoToward(x, y, radius=1.2, speed=ctx.profile.search_speed, label='viewpoint {}'.format(self.index)))
+
+    def child_finished(self, child, result, ctx):
+        return None     # a viewpoint that couldn't be reached: go on to the next
+
+
+class Approach(Goal):
+    """Close on a tracked object until it's just ahead."""
+
+    name = 'Approach'
+
+    def __init__(self, object_id, kind='cone', standoff=0.35, budget_s=60.0):
+        super().__init__(budget_s=budget_s)
+        self.object_id = object_id
+        self.kind = kind
+        self.standoff = standoff      # m from the bumper to the object's centre, when done
+
+    def on_start(self, ctx):
+        self.stop_at = ctx.profile.front_offset + self.standoff
+        self.navigator = TrackNavigator(self.object_id, ctx.profile.approach_speed, self.stop_at)
+        self.set_phase('approaching')
+
+    def target(self, ctx):
+        return self.navigator.target(ctx) if self.navigator else None
+
+    def succeeded(self, ctx):
+        obj = self.target(ctx)
+        if obj is None:
+            return None
+        rel = abs(ctx.pose.relative_bearing_to(obj.x, obj.y))
+        if ctx.pose.distance_to(obj.x, obj.y) <= self.stop_at + 0.05 and rel < 20:
+            return 'in front, {:.2f} m'.format(ctx.pose.distance_to(obj.x, obj.y))
+        return None
+
+    def step(self, ctx):
+        intent = self.navigator.step(ctx)
+        if self.navigator.failed:
+            return Done(FAILED, 'lost visual contact')
+        if self.navigator.arrived:
+            # Close but not lined up (an Ackermann robot can't pivot): back off and come again.
+            return Done(FAILED, 'arrived off-line')
+        return intent
+
+    def exclusions(self, ctx):
+        obj = self.target(ctx)
+        if obj is None:
+            return []
+        return [Exclusion.object(ctx.pose, obj.x, obj.y, radius=ctx.profile.object_radius)]
+
+
+class Touch(Goal):
+    """Creep at the object until the bumper sensor reads contact, then stop: the cone must
+    not move or fall over."""
+
+    name = 'Touch'
+    normal = frozenset({'stopped'})     # pressed against the cone isn't being stuck
+    budget_s = 25.0
+
+    def __init__(self, object_id, kind='cone', max_creep=1.6):
+        super().__init__()
+        self.object_id = object_id
+        self.kind = kind
+        self.max_creep = max_creep
+        self.touched = False
+
+    def on_start(self, ctx):
+        self.touched = False
+        self.pressed_since = None
+        self.start_odometer = ctx.snapshot.sensors.odometer
+        obj = self.target(ctx)
+        heading = ctx.pose.bearing_to(obj.x, obj.y) if obj else ctx.pose.heading
+        self.navigator = CreepNavigator(heading, ctx.profile.touch_speed)
+        self.set_phase('creeping')
+
+    def target(self, ctx):
+        for obj in ctx.snapshot.objects:
+            if obj.id == self.object_id:
+                return obj
+        return None
+
+    PRESSED_RANGE = 0.06      # m: the bumper this close and the wheels stopped is contact too
+    PRESSED_S = 0.6
+
+    def contact(self, ctx):
+        close = None
+        for reading in ctx.snapshot.ranges('bumper'):
+            if reading.range is not None:
+                if reading.range <= ctx.profile.touch_range:
+                    return reading.range
+                if reading.range <= self.PRESSED_RANGE:
+                    close = reading.range
+        # Up against it: the bumper reads close and the wheels have stopped while creeping.
+        if close is not None and abs(ctx.snapshot.sensors.speed) < 0.02:
+            if self.pressed_since is None:
+                self.pressed_since = ctx.now
+            elif ctx.now - self.pressed_since >= self.PRESSED_S:
+                return close
+        else:
+            self.pressed_since = None
+        return None
+
+    def succeeded(self, ctx):
+        if self.contact(ctx) is not None:
+            self.touched = True
+            return 'bumper contact'
+        return None
+
+    def step(self, ctx):
+        if abs(ctx.snapshot.sensors.odometer - self.start_odometer) > self.max_creep:
+            return Done(FAILED, 'no contact after {:.1f} m'.format(self.max_creep))
+        obj = self.target(ctx)
+        if obj is not None and ctx.pose.distance_to(obj.x, obj.y) > 0.4:
+            self.navigator.heading = ctx.pose.bearing_to(obj.x, obj.y)   # keep aiming while it's seen
+        return self.navigator.step(ctx)
+
+    def exclusions(self, ctx):
+        obj = self.target(ctx)
+        bearing = ctx.pose.relative_bearing_to(obj.x, obj.y) if obj else 0.0
+        # Everything ahead is the cone now: the bumper and close reflexes must let it come.
+        return [Exclusion(bearing, 0.0, tolerance=35.0)]
+
+
+class BackOff(Goal):
+    name = 'Back off'
+    budget_s = 15.0
+
+    def __init__(self, dist=1.0, steer=0.0):
+        super().__init__()
+        self.dist = dist
+        self.steer = steer
+
+    def on_start(self, ctx):
+        self.start_odometer = ctx.snapshot.sensors.odometer
+        self.navigator = ReverseNavigator(ctx.profile.reverse_speed, self.steer)
+        self.set_phase('reversing')
+
+    def succeeded(self, ctx):
+        if self.start_odometer - ctx.snapshot.sensors.odometer >= self.dist:
+            return 'backed {:.1f} m'.format(self.dist)
+        return None
+
+    def step(self, ctx):
+        for reading in ctx.snapshot.ranges('tof'):
+            if abs(reading.bearing) > 120 and reading.blocked_within(ctx.profile.rear_stop_range):
+                return Done(SUCCEEDED, 'something behind: backed as far as it could')
+        return self.navigator.step(ctx)
+
+
+class GetUnstuck(Goal):
+    """Escalating escapes. A monitor pushes it; getting stuck again while it runs escalates
+    it instead of pushing another."""
+
+    name = 'Get unstuck'
+    LEVELS = 3
+
+    def __init__(self, level=1):
+        super().__init__()
+        self.level = level
+        self.budget_s = 25.0
+
+    def moves(self, ctx):
+        p = ctx.profile
+        r = p.reverse_speed
+        side = 1.0 if (self.level % 2) else -1.0
+        if self.level == 1:
+            return [(2.0, -r, 0.0), (1.0, 0.0, 0.0)]
+        if self.level == 2:
+            return [(2.5, -r, side), (1.5, p.search_speed, -side), (0.5, 0.0, 0.0)]
+        return [(3.0, -r, side), (3.0, p.search_speed, -side), (2.0, p.search_speed, 0.0)]
+
+    def on_start(self, ctx):
+        self.navigator = SequenceNavigator(self.moves(ctx))
+        self.set_phase('level {}'.format(self.level))
+        if self.level >= 2:
+            x, y = ctx.pose.project(0, ctx.profile.length * 0.8)
+            ctx.world.mark_blocked(x, y, 1.0, ctx.now)
+
+    def escalate(self, ctx):
+        if self.level >= self.LEVELS:
+            return False
+        self.level += 1
+        self.started = ctx.now
+        self.on_start(ctx)
+        return True
+
+    def step(self, ctx):
+        intent = self.navigator.step(ctx)
+        if self.navigator.arrived:
+            return Done(SUCCEEDED, 'escape level {} done'.format(self.level))
+        return intent
+
+
+class ConeObjective(Goal):
+    """The recipe every cone uses: go toward the vicinity, search, approach, touch, back off.
+    The final cone ends after the touch. Failures expand into retries within the budget."""
+
+    name = 'Cone'
+    APPROACH_TRIES = 3
+    TOUCH_TRIES = 3
+
+    def __init__(self, objective, search_radius=6.0, budget_s=None):
+        super().__init__(name='Cone {}'.format(objective.name), budget_s=budget_s)
+        self.objective = objective
+        self.search_radius = search_radius
+
+    def on_start(self, ctx):
+        self.listed = (self.objective.x, self.objective.y)
+        self.cx, self.cy = ctx.world.corrected(*self.listed)
+        self.object_id = None
+        self.approach_tries = 0
+        self.touch_tries = 0
+        self.touched = False
+        self.backed = False
+        self.set_phase('toward')
+        known = self.known_cone(ctx)
+        if known is not None:            # a retry, or seen on the way: no need to go and look
+            self.object_id = known.id
+            self.set_phase('approach')
+        if self.budget_s is None:
+            self.budget_s = travel_budget(ctx.pose.distance_to(self.cx, self.cy), ctx.profile.cruise_speed) + 120
+
+    def handles(self, condition):
+        # The reserve is kept for the final cone: don't unwind the final cone itself.
+        return condition == 'reserve' and self.objective.role == 'final'
+
+    def on_condition(self, condition, reason, ctx):
+        return None     # carry on: step() pushes this phase's sub-goal again
+
+    def step(self, ctx):
+        if self.phase == 'toward':
+            return Push(GoToward(self.cx, self.cy, radius=2.5, label='cone {}'.format(self.objective.name)))
+        if self.phase == 'search':
+            return Push(Search('cone', self.cx, self.cy, self.search_radius))
+        if self.phase == 'approach':
+            self.approach_tries += 1
+            return Push(Approach(self.object_id))
+        if self.phase == 'touch':
+            self.touch_tries += 1
+            return Push(Touch(self.object_id))
+        if self.phase == 'back off':
+            return Push(BackOff(1.0))
+        if self.phase == 'done':
+            return Done(SUCCEEDED, 'touched')
+        return Done(FAILED, 'unknown phase {}'.format(self.phase))
+
+    def known_cone(self, ctx):
+        """A confident cone near the search centre, if the world model already has one."""
+        best = None
+        for obj in ctx.snapshot.objects_of('cone', 0.5):
+            if distance(obj.x, obj.y, self.cx, self.cy) <= self.search_radius + 2:
+                if best is None or distance(obj.x, obj.y, ctx.pose.x, ctx.pose.y) < distance(best.x, best.y, ctx.pose.x, ctx.pose.y):
+                    best = obj
+        return best
+
+    def child_finished(self, child, result, ctx):
+        if child.interrupt:
+            return None
+        if isinstance(child, GoToward):
+            # Arrived or not (blocked, out of time), look from wherever it got to.
+            cone = self.known_cone(ctx)
+            if cone is not None:
+                self.object_id = cone.id
+                self.set_phase('approach')
+            else:
+                self.set_phase('search')
+        elif isinstance(child, Search):
+            if result.ok and child.found is not None:
+                self.object_id = child.found.id
+                self.set_phase('approach')
+            else:
+                return Done(FAILED, result.reason)
+        elif isinstance(child, Approach):
+            if result.ok:
+                self.set_phase('touch')
+            elif self.approach_tries >= self.APPROACH_TRIES:
+                return Done(FAILED, 'approach failed {} times: {}'.format(self.approach_tries, result.reason))
+            elif result.reason == 'arrived off-line':
+                return Push(BackOff(1.2, steer=0.6))
+            else:
+                self.set_phase('search')
+        elif isinstance(child, Touch):
+            if result.ok:
+                self.touched = True
+                self.objective.touched = True
+                self.objective.touched_at = ctx.now
+                obj = child.target(ctx)
+                if obj is not None:
+                    ctx.world.learn_offset(self.listed[0], self.listed[1], obj.x, obj.y)
+                self.set_phase('done' if self.objective.role == 'final' else 'back off')
+            elif self.touch_tries >= self.TOUCH_TRIES:
+                return Done(FAILED, 'touch failed {} times: {}'.format(self.touch_tries, result.reason))
+            else:
+                return Push(BackOff(1.0))
+        elif isinstance(child, BackOff):
+            if self.touched:
+                self.set_phase('done')
+            else:
+                self.set_phase('approach' if self.object_id is not None else 'search')
+        return None
+
+    def on_resume(self, ctx):
+        # After an escape the cone may be behind us: approach from where we are now.
+        if self.phase in ('approach', 'touch') and self.object_id is not None:
+            self.set_phase('approach')
+        return None
+
+    def describe(self, now=None):
+        d = super().describe(now)
+        if self.object_id is not None:
+            d['object'] = self.object_id
+        return d

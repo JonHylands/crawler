@@ -1,0 +1,67 @@
+"""Crawler's missions, as the URC sees them (MISSION-CATEGORIES, MISSION-LIST).
+
+Every file in missions/ (and in ~/crawler-missions, if it exists) is one mission: course files
+(robomagellan, waypoints) under Courses, out-and-back under Normal, drive tests under Tests.
+"""
+
+import glob
+import json
+import os
+
+from autonomy.controller import Catalog
+from autonomy.missions import mission_from_dict
+
+MISSION_DIRS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'missions'),
+                os.path.expanduser('~/crawler-missions')]
+
+CATEGORIES = [
+    ('Courses', '#FF9800', 'RoboMagellan courses and waypoint loops: start paused, tap to go.',
+     ('robomagellan', 'waypoints')),
+    ('Normal', '#FFB74D', 'Out and back: drive to a place and come home.', ('out-and-back',)),
+    ('Tests', '#26A69A', 'Drive tests, for checking speed control, steering and the encoder.', ('drive',)),
+]
+
+DESCRIPTIONS = {
+    'robomagellan': '{n} cones ({bonus} bonus). Finishes first, takes bonuses while the time allows.',
+    'waypoints': 'Drives to {n} waypoints in turn.',
+    'out-and-back': 'Drives to {dest}, waits, and comes home.',
+    'drive': 'Drives straight {dist} m, for calibrating the encoder and steering trim.',
+}
+
+
+def mission_files(dirs=MISSION_DIRS):
+    files = []
+    for d in dirs:
+        files.extend(sorted(glob.glob(os.path.join(d, '*.json'))))
+    return files
+
+
+def load_definitions(dirs=MISSION_DIRS):
+    defs = []
+    for path in mission_files(dirs):
+        with open(path) as f:
+            d = json.load(f)
+        d['_file'] = path
+        defs.append(d)
+    return defs
+
+
+def describe(d):
+    points = d.get('cones') or d.get('waypoints') or []
+    return DESCRIPTIONS[d['type']].format(
+        n=len(points), bonus=sum(1 for c in points if c.get('role', 'bonus') == 'bonus'),
+        dest=(d.get('destination') or {}).get('name', 'the destination'), dist=d.get('distance', 5))
+
+
+def make_catalog(dirs=MISSION_DIRS):
+    defs = load_definitions(dirs)
+    categories = []
+    for name, accent, desc, types in CATEGORIES:
+        missions = []
+        for d in defs:
+            if d['type'] in types:
+                missions.append({'name': d['name'], 'desc': describe(d), 'screen': 'telemetry',
+                                 'make': (lambda d=d: mission_from_dict(d)), 'definition': d})
+        if missions:
+            categories.append({'name': name, 'accent': accent.lstrip('#'), 'desc': desc, 'missions': missions})
+    return Catalog(categories)

@@ -1,0 +1,34 @@
+{
+  "name": "Yard loop",
+  "type": "waypoints",
+  "start_heading": 0,
+  "time_limit": 400,
+  "waypoints": [
+    {
+      "name": "A",
+      "x": 5.0,
+      "y": 5.0
+    },
+    {
+      "name": "B",
+      "x": 5.0,
+      "y": 18.0
+    },
+    {
+      "name": "C",
+      "x": -5.0,
+      "y": 18.0
+    },
+    {
+      "name": "D",
+      "x": -5.0,
+      "y": 3.0
+    },
+    {
+      "name": "Home",
+      "x": 0.0,
+      "y": 0.0
+    }
+  ],
+  "sim_world": "yard"
+}

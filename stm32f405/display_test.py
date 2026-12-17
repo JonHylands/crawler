@@ -24,8 +24,8 @@ screen.text(font, s, 95, 20, Display.WHITE, Display.BLACK)
 old_yaw = 0
 
 while True:
-    if imu.ready():
-        imu.update()
+    imu.update()
+    if imu.records:
         yaw = imu.yaw
         if yaw != old_yaw:
             s = 'HEADING: {:.2f}'.format(yaw)

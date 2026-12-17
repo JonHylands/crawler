@@ -15,7 +15,7 @@ class Packet:
     self.id = None
     self.length = None
     self.command = None
-    self.parameters = [0 for i in range(250)]
+    self.parameters = bytearray(256)  # the length byte allows up to 253 parameters
     self.parameter_index = 0
     self.crc = None
     self.parameter_count = None
@@ -61,6 +61,9 @@ class Packet:
     self.state = self.state_length
 
   def state_length(self, next_byte):
+    if next_byte < 2:
+      self.state = self.state_idle   # no room for the command and checksum: not a packet
+      return
     self.length = next_byte
     if self.log:
       print('state_length({}) -> state_command'.format(next_byte))
@@ -89,11 +92,20 @@ class Packet:
         print('state_parameters -> state_crc')
       self.state = self.state_crc
 
+  def checksum_ok(self):
+    total = self.id + self.length + self.command
+    for index in range(max(self.parameter_count, 0)):
+      total += self.parameters[index]
+    return ((~total) & 255) == self.crc
+
   def state_crc(self, next_byte):
     self.crc = next_byte
-    if self.log:
-      print('packet received - performing callback')
-    self.callback(self)
+    if self.checksum_ok():
+      if self.log:
+        print('packet received - performing callback')
+      self.callback(self)
+    elif self.log:
+      print('packet checksum mismatch - dropped')
     if self.log:
       print('state_crc({}) -> state_idle\n'.format(next_byte))
     self.state = self.state_idle

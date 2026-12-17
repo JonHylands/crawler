@@ -3,3 +3,6 @@ rpi4/roi.txt
 rpi4/copyFromPi.sh
 squeak/
 
+__pycache__/
+.pytest_cache/
+python/logs/

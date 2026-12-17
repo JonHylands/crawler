@@ -20,7 +20,7 @@ class Metro:
     if self.interval == 0:
       self.previous = now
       return True
-    if (now - self.previous) >= self.interval:
+    if time.ticks_diff(now, self.previous) >= self.interval:
       self.previous = now
       return True
     return False

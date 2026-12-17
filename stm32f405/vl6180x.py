@@ -105,11 +105,24 @@ class VL6180X:
             return self._address
         if not 8 <= address <= 127:
             raise ValueError("Wrong address")
-        self._set_reg8(0x0212, address)
+        self.myWrite16(0x0212, address)   # I2C_SLAVE__DEVICE_ADDRESS (was a missing _set_reg8)
         self._address = address
 
+    # Non-blocking ranging: start_range(), then range_ready() until True, then read_range().
+    def start_range(self):
+        self.myWrite16(0x0018, 0x01)  # SYSRANGE__START: one single-shot measurement
+
+    def range_ready(self):
+        # RESULT__INTERRUPT_STATUS_GPIO: bits 0-2 are 4 when a new range sample is ready
+        return (self.myRead16(0x004F) & 0x07) == 0x04
+
+    def read_range(self):
+        value = self.myRead16(0x0062)  # RESULT__RANGE_VAL, mm
+        self.myWrite16(0x0015, 0x07)  # SYSTEM__INTERRUPT_CLEAR: range, ALS and error
+        return value
+
     def range(self):
-        """Measure the distance in millimeters. Takes 0.01s."""
+        """Measure the distance in millimeters. Blocks for 0.01 s: use start_range() instead."""
         self.myWrite16(0x0018, 0x01)  # Sysrange start
         time.sleep(0.01)
         return self.myRead16(0x0062)  # Result range valueimport ustruct

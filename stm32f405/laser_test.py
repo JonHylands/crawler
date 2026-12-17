@@ -4,10 +4,9 @@ from machine import Pin, I2C
 import time
 
 
-shutdown = Pin(Pin.cpu.B2, Pin.OUT)
 i2c = I2C(2)
 
-sensor = Laser('Test', i2c, 0x29, shutdown, Laser.LASER_SENSOR_VL53L1X)
+sensor = Laser('Test', i2c, 0x29, 'B2', Laser.LASER_SENSOR_VL53L1X)
 
 time.sleep_ms(50)
 sensor.setup_sensor()

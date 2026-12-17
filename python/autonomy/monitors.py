@@ -1,0 +1,120 @@
+"""Monitors: watch every tick, outside the goals, and push temporary goals or signal.
+
+Rules: no duplicates (stuck again while getting unstuck escalates it); respect what the
+current goal expects (stopped against a cone during a touch isn't stuck); keep time scales
+apart (reflexes react within a tick, monitors to situations over seconds).
+"""
+
+from .engine import Monitor
+from .goals import GetUnstuck
+
+
+class StuckMonitor(Monitor):
+    """Commanded to move, but the encoder shows no progress for stall_seconds: push GetUnstuck."""
+
+    name = 'stuck'
+    MIN_COMMAND = 0.08        # m/s commanded counts as "trying to move"
+    MIN_PROGRESS = 0.05       # m in the window counts as moving
+
+    def __init__(self):
+        self.reset()
+
+    RECENT_S = 20.0           # stuck again this soon after an escape, near the same place...
+    RECENT_M = 2.5            # ...starts at the next level
+
+    def reset(self):
+        self.window_start = None
+        self.window_odometer = None
+        self.commanded = 0.0
+        self.count = 0
+        self.last_escape = None   # (t, x, y, level)
+
+    def note_command(self, speed):
+        self.commanded = speed
+
+    def check(self, ctx):
+        engine = ctx.engine
+        odo = ctx.snapshot.sensors.odometer
+        trying = abs(self.commanded) >= self.MIN_COMMAND and ctx.snapshot.mode == 'AUTONOMOUS'
+        if not trying or engine.expects('stopped'):
+            self.window_start, self.window_odometer = ctx.now, odo
+            return
+        if self.window_start is None:
+            self.window_start, self.window_odometer = ctx.now, odo
+            return
+        if abs(odo - self.window_odometer) >= self.MIN_PROGRESS:
+            self.window_start, self.window_odometer = ctx.now, odo
+            return
+        if ctx.now - self.window_start < ctx.profile.stall_seconds:
+            return
+        self.window_start, self.window_odometer = ctx.now, odo
+        self.count += 1
+        reason = 'no encoder progress for {:.1f} s at {:.2f} m/s'.format(ctx.profile.stall_seconds, self.commanded)
+        current = engine.find(GetUnstuck)
+        if current is not None:
+            if current.escalate(ctx):
+                self.last_escape = (ctx.now, ctx.snapshot.local.x, ctx.snapshot.local.y, current.level)
+                engine._event('escalate', current, reason, level=current.level)
+            else:
+                engine.signal('stuck', 'still stuck after every escape: ' + reason)
+            return
+        level = 1
+        pose = ctx.snapshot.local
+        if self.last_escape is not None:
+            t, x, y, last_level = self.last_escape
+            if ctx.now - t < self.RECENT_S and pose.distance_to(x, y) < self.RECENT_M:
+                level = last_level + 1
+        if level > GetUnstuck.LEVELS:
+            self.last_escape = None
+            engine.signal('stuck', 'still stuck after every escape: ' + reason)
+            return
+        self.last_escape = (ctx.now, pose.x, pose.y, level)
+        engine.push_interrupt(GetUnstuck(level), reason + ' (level {})'.format(level))
+
+
+class MissionClockMonitor(Monitor):
+    """The mission's time limit and its must-end-safely reserve."""
+
+    name = 'clock'
+
+    def __init__(self):
+        self.reserve_signalled = False
+
+    def reset(self):
+        self.reserve_signalled = False
+
+    def check(self, ctx):
+        mission = ctx.mission
+        left = mission.time_left(ctx)
+        if left is None:
+            return
+        if left <= 0:
+            ctx.engine.signal('time_up', 'mission time used up')
+            return
+        if not self.reserve_signalled and mission.reserve_needed(ctx) >= left:
+            self.reserve_signalled = True
+            ctx.engine.signal('reserve', '{:.0f} s left: keeping it for the finish'.format(left))
+
+
+class BatteryMonitor(Monitor):
+    name = 'battery'
+
+    def __init__(self, low_volts):
+        self.low_volts = low_volts
+        self.signalled = False
+
+    def reset(self):
+        self.signalled = False
+
+    def check(self, ctx):
+        v = ctx.snapshot.sensors.voltage
+        if v and v < self.low_volts and not self.signalled:
+            self.signalled = True
+            ctx.engine.signal('battery_low', 'battery {:.1f} V'.format(v))
+
+
+def default_monitors(battery_low=None):
+    monitors = [StuckMonitor(), MissionClockMonitor()]
+    if battery_low:
+        monitors.append(BatteryMonitor(battery_low))
+    return monitors

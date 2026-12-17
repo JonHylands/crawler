@@ -1,0 +1,182 @@
+"""Crawler as an autonomy Platform: the STM32 (sensors, motors, the URC mailbox), the GPS, the
+OAK-D, and the web URC.
+
+Every part is passed in, so the simulator gives the same class simulated parts (sim.py):
+the STM32 link is real Bioloid packets either way.
+"""
+
+import dataclasses
+import queue
+import time
+
+from autonomy.engine import Intent
+from autonomy.geometry import wrap360
+from autonomy.log import log
+from autonomy.robot import Platform
+from autonomy.world import Sensors, RangeReading
+
+from . import control_table as ct
+from .config import PROFILE, CONFIG
+from .motion import AckermannModel
+from .stm32 import encoder_delta
+
+WEB_STATES = {'MISSION-STARTED': ct.URC_STATE_PAUSED, 'MISSION-ENDED': ct.URC_STATE_IDLE,
+              'SHUTDOWN': ct.URC_STATE_IDLE}
+
+
+class CrawlerPlatform(Platform):
+
+    profile = PROFILE
+
+    def __init__(self, board, gps=None, perception=None, web=None, config=CONFIG, clock=time.monotonic):
+        self.board = board
+        self.gps = gps
+        self.perception = perception
+        self.web = web                    # a URCWebServer, or None
+        self.c = config
+        self.clock = clock
+        self.motion = AckermannModel(config)
+        self.web_packets = queue.SimpleQueue()   # filled on the web server's thread
+        self.last_state = None
+        self.last_encoder = None
+        self.odometer = 0.0
+        self.speed = 0.0
+        self.last_time_ms = None
+        self.last_command_t = None
+        self.bus_failures = 0
+        if web is not None:
+            web.on_packet = self.web_packets.put
+        fov = getattr(perception, 'detect_fov', None)
+        if fov:
+            # The world model must know what the detector can see, or it counts cones just
+            # outside its view as missing.
+            self.profile = dataclasses.replace(self.profile, camera_fov=round(fov, 1))
+            log('Cone detector: {:.0f} degrees wide'.format(fov), 'Crawler')
+
+    # -- reading --
+
+    def read(self):
+        t = self.clock()
+        state = self.board.read_state()
+        if state is None:
+            self.bus_failures += 1
+            state = self.last_state
+            if state is None:
+                return Sensors(t, mode='STOPPED')
+            mode = 'STOPPED'              # no word from the STM32: assume the worst
+        else:
+            mode = state.mode_name
+            self.update_odometry(state)
+        self.last_state = state
+        ranges = self.ranges(state)
+        detections, sectors = ([], [])
+        if self.perception is not None:
+            detections, sectors = self.perception.read(t, state.pitch, state.roll)
+            for s in sectors:
+                s.ahead = self.c.camera_ahead
+        fix = self.gps.poll() if self.gps is not None else None
+        yaw = wrap360(self.c.imu_yaw_sign * state.yaw) if state.flag(ct.FLAG_IMU_OK) else None
+        return Sensors(t, mode, yaw, state.pitch, state.roll, self.odometer, self.speed,
+                       ranges + sectors, detections, fix, state.voltage or None, self.motion.steer_fraction())
+
+    def update_odometry(self, state):
+        if self.last_encoder is not None:
+            counts = encoder_delta(state.encoder, self.last_encoder) * self.c.encoder_sign
+            metres = counts / self.c.counts_per_metre
+            self.odometer += metres
+            dt_ms = (state.time_ms - self.last_time_ms) % (1 << 30) if self.last_time_ms is not None else 0
+            if dt_ms > 0:
+                instant = metres / (dt_ms / 1000.0)
+                self.speed += (instant - self.speed) * 0.5
+        self.last_encoder = state.encoder
+        self.last_time_ms = state.time_ms
+
+    def ranges(self, state):
+        c = self.c
+        readings = []
+        front = state.front_mm / 1000.0
+        valid = state.flag(ct.FLAG_FRONT_RANGE_OK) and state.front_mm != ct.NO_RANGE and front < c.front_max_m
+        readings.append(RangeReading('front', 0.0, front if valid else None, c.front_max_m, 25.0, 'bumper',
+                                     self.c.front_ahead))
+        names = ('back left', 'back', 'back right')
+        for name, bearing, mm in zip(names, c.rear_bearings, state.back_mm):
+            m = mm / 1000.0
+            ok = mm != ct.NO_RANGE and 0 < m < c.rear_max_m
+            readings.append(RangeReading(name, bearing, m if ok else None, c.rear_max_m, 27.0, 'tof',
+                                         -self.c.rear_behind))
+        return readings
+
+    # -- driving --
+
+    def command(self, intent, sensors, heading=None):
+        """heading: the estimated heading the intent's heading is relative to (the IMU's if None)."""
+        t = self.clock()
+        dt = 0.05 if self.last_command_t is None else max(0.0, t - self.last_command_t)
+        self.last_command_t = t
+        if heading is None:
+            heading = sensors.yaw if sensors.yaw is not None else 0.0
+        if sensors.mode != 'AUTONOMOUS':
+            self.motion.reset()
+            throttle, steering = 0.0, 0.0
+        else:
+            throttle, steering = self.motion.command(intent, heading, sensors.speed, dt)
+        try:
+            self.board.command(throttle, steering)
+        except Exception as ex:
+            self.bus_failures += 1
+            log('Command failed: {}'.format(ex), 'Crawler')
+
+    def stop(self):
+        self.motion.reset()
+        try:
+            self.board.command(0, 0)
+        except Exception:
+            pass
+
+    # -- the URC --
+
+    def urc_packets(self):
+        packets = []
+        try:
+            packets = self.board.receive_urc()
+        except Exception as ex:
+            self.bus_failures += 1
+            log('URC mailbox read failed: {}'.format(ex), 'Crawler')
+        while True:
+            try:
+                packets.append(self.web_packets.get_nowait())
+            except queue.Empty:
+                break
+        return packets
+
+    def mission_event(self, packet):
+        """A packet from the controlling URC that changes the mission state. The STM32 reads
+        the handheld's for itself; a web URC's never pass it, so tell it."""
+        urc = packet.get('urc') or ''
+        if not urc.startswith('web-'):
+            return
+        kind = packet.get('type')
+        state = WEB_STATES.get(kind)
+        if kind == 'MISSION-STATUS':
+            state = ct.URC_STATE_PAUSED if packet.get('paused', True) else ct.URC_STATE_GO
+        if state is not None:
+            self.board.urc_event(state)
+
+    def send_urc(self, packet):
+        to = packet.get('to') or ''
+        if not to.startswith('web-'):
+            try:
+                self.board.send_urc(packet)
+            except Exception as ex:
+                self.bus_failures += 1
+                log('URC send failed: {}'.format(ex), 'Crawler')
+        if self.web is not None:
+            self.web.send(packet)
+
+    def close(self):
+        self.stop()
+        for part in (self.gps, self.perception):
+            if part is not None and hasattr(part, 'close'):
+                part.close()
+        if self.web is not None:
+            self.web.close()

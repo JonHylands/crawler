@@ -1,0 +1,65 @@
+"""Crawler's numbers: what the shared layers plan with, and what the motion model needs.
+
+Values marked GUESS need measuring on the robot (the Drive test mission is for the speed and
+encoder ones; README.md lists how to check each).
+"""
+
+from dataclasses import dataclass
+
+from autonomy.robot import RobotProfile
+
+PROFILE = RobotProfile(
+    name='CRAWLER',
+    length=0.55,              # GUESS: bumper to bumper, m
+    width=0.28,               # GUESS
+    front_offset=0.34,        # GUESS: the pose is the rear axle's centre; the bumper is this far ahead
+    turn_radius=0.65,         # GUESS: Capra wheelbase 0.313 m at about 27 degrees of lock
+    cruise_speed=0.9,         # slow but sure-footed gearing
+    search_speed=0.5,
+    approach_speed=0.35,
+    touch_speed=0.12,
+    reverse_speed=0.35,
+    arrive_radius=1.5,        # GPS is good to about 3 m
+    camera_ahead=0.30,        # GUESS: the OAK-D, ahead of the rear axle
+    camera_min_range=0.45,
+    camera_fov=70.0,          # OAK-D Lite colour camera, horizontal (about 69 degrees)
+    camera_range=8.0,
+    touch_range=0.015,        # VL6180X bumper reading at contact
+    slow_range=1.6,
+    stop_range=0.08,
+    rear_stop_range=0.25,
+    stall_seconds=2.5,
+)
+
+
+@dataclass
+class CrawlerConfig:
+    counts_per_metre: float = 2000.0    # GUESS: encoder counts (x4 quadrature) per metre driven
+    encoder_sign: int = 1               # GUESS: +1 if forward counts up
+    imu_yaw_sign: int = -1              # GUESS: BNO085 RVC yaw grows anticlockwise; compass grows clockwise
+    steering_sign: int = 1              # GUESS: +100 steers right
+    steering_trim: float = 0.0          # -100..100 units added to every steering command
+    max_steering: float = 100.0         # the most steering the servo should be asked for
+    full_throttle_speed: float = 1.6    # GUESS: m/s at throttle 100 on flat ground
+    throttle_deadband: float = 8.0      # GUESS: the ESC does nothing below this (percent)
+    speed_gain: float = 30.0            # throttle percent per m/s of speed error (integral, per s)
+    max_throttle: float = 70.0          # never ask for more than this (percent)
+    throttle_slew: float = 150.0        # percent per second
+    heading_gain: float = 2.2           # steering units per degree of heading error
+    front_ahead: float = 0.34           # GUESS: the VL6180X, ahead of the rear axle (m)
+    rear_behind: float = 0.15           # GUESS: the rear VL53L1Xs, behind the rear axle (m)
+    camera_ahead: float = 0.30          # GUESS: the OAK-D, ahead of the rear axle (m)
+    camera_height: float = 0.30         # GUESS: the OAK-D's lens above the ground (m)
+    camera_tilt: float = -8.0           # GUESS: its pitch on the robot (degrees, + up)
+    camera_y_down: bool = False         # DepthAI v2 reports y up (python3 -m crawler.oak checks it)
+    camera_view: str = 'crop'           # the detector's preview: 'crop' (~40 deg) or 'full' (~69 deg)
+    cone_height: float = 0.46           # RoboMagellan cones: 18 inches
+    front_max_m: float = 0.19           # VL6180X: readings at or above this mean nothing there
+    rear_max_m: float = 1.3             # VL53L1X short mode
+    rear_bearings: tuple = (-160.0, 180.0, 160.0)   # left, centre, right (GUESS: their aim)
+    bus_port: str = '/dev/ttyAMA0'      # the Pi's UART to the STM32 (UART1 there)
+    gps_port: str = '/dev/ttyUSB0'      # GUESS: the Adafruit Ultimate GPS
+    gps_baud: int = 9600
+
+
+CONFIG = CrawlerConfig()

@@ -1,0 +1,46 @@
+{
+  "name": "Park course",
+  "type": "robomagellan",
+  "_comment": "The cones as listed (surveyed by GPS, so each is a metre or two off where it really is: the sim world worlds/park.json has the truth).",
+  "time_limit": 900,
+  "start_heading": 90,
+  "cones": [
+    {
+      "name": "1",
+      "x": 15.2,
+      "y": 5.1,
+      "multiplier": 0.5
+    },
+    {
+      "name": "2",
+      "x": 25.4,
+      "y": -8.2,
+      "multiplier": 0.6
+    },
+    {
+      "name": "3",
+      "x": 37.5,
+      "y": 3.9,
+      "multiplier": 0.4
+    },
+    {
+      "name": "4",
+      "x": 31.1,
+      "y": 16.9,
+      "multiplier": 0.7
+    },
+    {
+      "name": "5",
+      "x": 9.3,
+      "y": -17.0,
+      "multiplier": 0.8
+    },
+    {
+      "name": "F",
+      "x": 47.1,
+      "y": -2.6,
+      "role": "final"
+    }
+  ],
+  "sim_world": "park"
+}

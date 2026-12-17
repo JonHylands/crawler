@@ -1,0 +1,8 @@
+{
+  "name": "Drive 5 m",
+  "type": "drive",
+  "distance": 5.0,
+  "time_limit": 60,
+  "_comment": "Straight 5 m: mark the start and the stop, then compare with the odometer to set counts_per_metre.",
+  "sim_world": "open"
+}

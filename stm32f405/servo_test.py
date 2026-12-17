@@ -1,11 +1,11 @@
 
-from servo import Servo
+from servo import Servo, ServoTimer
 from pyb import Pin
 import time
 
 
 servo_pin = Pin(Pin.cpu.A6, Pin.OUT)
-servo_timer = 3
+servo_timer = ServoTimer(3)
 servo_channel = 1
 
 #pot_pin = Pin(Pin.cpu.A4)

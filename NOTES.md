@@ -140,6 +140,58 @@ First experiment: drive Crawler slowly at a cone by hand with logging on and the
 (`http://<robot>:8765/`). The cycle log's `det` field records each detection's bearing, range and
 confidence. That shows where ConeSlayer drops out and how steady its bearing is close up.
 
+### Field operations: the phone as URC, camera and a voice line to Claude (discussed 2026-12-18)
+
+Not to build until both robots are much further along. Ignores the competition trigger. For both
+robots, in the shared tools; Jon uses Android.
+
+**Why the phone:** it's always in Jon's pocket, so for casual testing it beats URC-LARGE. The web
+URC already runs in a phone browser; the round URC leaves most of the screen free for more.
+
+**The phone page:** the web URC plus:
+- Spoken announcements from the run's events ("cone 3 touched", "stuck, escaping", "battery low"),
+  using the phone's own speech, which works offline. The cheapest and maybe most useful piece.
+- Mark, verdict and voice notes into the run log (Chrome's speech-to-text).
+- A camera viewfinder, record and still buttons. Each clip's start and stop goes in the run log, so
+  clips match runs with no clapperboard. Browser video is lower quality; the GoPro stays the good
+  camera. Video goes from the phone to Dropbox, never through the robot (Roz's Pi Zero).
+- A talk button for a conversation with Claude (below), with its replies spoken and shown, and
+  buttons for anything that needs Jon's OK.
+- Pause stays the biggest target on the screen, however much else is on it.
+
+**Claude in the field:**
+- Not the API's MCP connector: Anthropic's servers make those calls, so the MCP server would have to
+  be public on the internet (Tailscale Funnel), and an API key can't live in a phone page.
+- Instead: the robot runs an MCP server (in `python/autonomy`). Its tools read the state, the
+  current run, past runs and notes. They write notes and marks, set the experiment, check and save
+  missions, start a mission and pause. The desktop runs the agent (Claude Agent SDK in the robot's
+  repo, the robot's MCP server connected over Tailscale). It can read code and logs, write
+  missions, run them in the sim with several seeds, try changes and report back. The phone page
+  sends speech as text to that service on the desktop over Tailscale.
+- Cheap first try: only the robot's MCP server, with the URC page and the Claude app side by side
+  in Android split screen, Remote Control driving a Claude Code session on the desktop. Check that
+  the URC page keeps sending HELLOs in split screen, and whether voice works in Remote Control.
+- Cost: the Agent SDK version is billed per token through a Console account, apart from the
+  claude.ai plan; Remote Control uses the subscription.
+
+**Safety (decided with Jon):**
+- Voice or Claude may start a mission, but it always starts paused. Only a physical touch on the
+  URC screen resumes (or starts motion). Nothing by voice or by Claude ever makes the robot move.
+- Free: notes, write-ups, reading logs, sim runs, drafting missions. With a tap on the phone:
+  saving a mission to the robot, sending changed code or config to it.
+
+**Network and HTTPS:**
+- Outdoors, the phone is the hotspot and the robot joins it. Both are on Tailscale, so the desktop
+  at home reaches both from anywhere with cell signal. The robot gets internet for its clock. Costs:
+  the phone's battery, and WiFi range is much shorter than ESP-NOW's. Losing the robot stops it,
+  which is safe but ends the run. Indoors (Roz), the home WiFi.
+- Chrome allows the microphone and camera only on HTTPS pages: use Tailscale's certificates for
+  the `.ts.net` names.
+- Replies take a few seconds: fine for talk, not for control, which stays phone to robot.
+
+**Order:** the robot's MCP server; the split-screen try; Tailscale HTTPS and the phone page
+(announcements, voice notes, talk, approvals); camera and stills.
+
 ## Open questions
 
 - **Park course seeds 3 and 4 bump about 90 ticks** (pressed against something), in the sim.

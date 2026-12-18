@@ -48,6 +48,13 @@
   #detail table.fig td:first-child { white-space: normal; width: 62%; }
   #detail table.fig td:last-child { white-space: nowrap; }
   #detail .low { color: var(--front); font-weight: 600; }
+  #detail .notes > * { margin: 4px 0; }
+  #detail .notes textarea { width: 100%; box-sizing: border-box; font: inherit; border: 1px solid #d9d6cf; border-radius: 4px; padding: 4px 6px; resize: vertical; }
+  #detail .nb { font: inherit; padding: 3px 9px; margin-right: 4px; border: 1px solid #cfccc5; border-radius: 5px; background: #fff; cursor: pointer; }
+  #detail .nb.on { background: #3a4048; color: #fff; border-color: #3a4048; }
+  #detail .nb.good.on { background: #2e7d4f; border-color: #2e7d4f; }
+  #detail .nb.meh.on { background: #c98a12; border-color: #c98a12; }
+  #detail .nb.bad.on { background: #c03636; border-color: #c03636; }
   #detail pre { white-space: pre-wrap; font-size: 11px; background: #f6f5f2; padding: 6px; border-radius: 4px; margin: 4px 0; }
   #detail .ev { padding: 2px 0; cursor: pointer; }
   #detail .ev:hover { text-decoration: underline; }
@@ -90,6 +97,8 @@
   <button id="mapBtn" title="Show or hide the top-down map of the run">Map</button>
   <span id="replayBox" style="display:none" title="Play the run back in real time from the selected cycle (or the start), as if it were live. Space starts and stops it; clicking a row jumps there."><button id="replayBtn">▶ Replay</button><select id="replaySpeed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option></select></span>
   <button id="liveBtn" title="Follow a run as it happens, from a live stream (Roz: python3 -m roz.receiver --live)">Live</button>
+  <button id="markBtn" style="display:none" title="Drop a mark (look here) into the running log">Mark</button>
+  <button id="robotRunsBtn" style="display:none" title="The runs kept on the robot that served this page: open one, add notes">Robot's runs</button>
   <label id="followBox" style="display:none" title="Keep the newest second in view (scrolling up turns this off)"><input type="checkbox" id="follow" checked> follow</label>
   <label id="mapFollowBox" title="Keep the robot in the middle of the map, as near as the map's edges allow (zoom in to see it move). Dragging the map turns this off."><input type="checkbox" id="mapFollow"> follow robot</label>
   <label id="compactBox" title="Show only the time, the navigator state and the events, for a narrow screen such as a tablet (the readings are still in the detail panel when you click a row). On by itself the first time on a narrow screen."><input type="checkbox" id="compact"> compact</label>
@@ -145,6 +154,7 @@ function robotOf(header, fileName) {
 }
 
 function classify(src, msg) {
+  if (src === 'Mark') return 'mark';   // "look here", from the URC or the viewer
   if (src === 'Engine') {   // the shared goal engine (autonomy): Start, Succeeded, Failed, Abandoned, Signal, Mission
     if (/^Failed/.test(msg)) return 'error';
     if (/^Signal/.test(msg)) return 'avoid';
@@ -159,8 +169,8 @@ function classify(src, msg) {
   return 'other';
 }
 
-const KIND_COLOR = { suspect: '#c2187a', error: '#c03636', avoid: '#d6731e', mission: '#2f6fde', state: '#6b7178', volts: '#9aa0a6', other: '#8b8f94' };
-const KIND_RANK = { suspect: -1, mission: 0, avoid: 1, error: 2, state: 3, other: 4, volts: 5 };
+const KIND_COLOR = { mark: '#0a8f8f', suspect: '#c2187a', error: '#c03636', avoid: '#d6731e', mission: '#2f6fde', state: '#6b7178', volts: '#9aa0a6', other: '#8b8f94' };
+const KIND_RANK = { mark: -2, suspect: -1, mission: 0, avoid: 1, error: 2, state: 3, other: 4, volts: 5 };
 
 function makeEvent(ms, src, msg, origin) {
   const ev = { ms, src, msg, kind: classify(src, msg), origin, extra: null, cycle: -1 };
@@ -955,7 +965,13 @@ function genericMetrics(r) {
   if (bumps.length) m.links.bumps = { cyc: bumps[0] };
   const vs = r.volts.map(v => v.v);
   m.volts_first = vs.length ? vs[0] : null; m.volts_min = vs.length ? Math.min(...vs) : null; m.volts_last = vs.length ? vs[vs.length - 1] : null;
-  for (const k of ['interventions', 'completed', 'comment']) m[k] = (r.notes || {})[k] != null ? r.notes[k] : null;
+  for (const k of ['interventions', 'completed', 'comment', 'expect', 'setup']) m[k] = (r.notes || {})[k] != null ? r.notes[k] : null;
+  m.note_verdict = (r.notes || {}).verdict || null;   // (m.verdict is the run's computed one)
+  m.experiment = h.experiment ? h.experiment.id : null;
+  m.purpose = h.experiment ? h.experiment.purpose || null : null;
+  m.code = h.code || null;
+  m.clock = h.clock || null;
+  m.volts_start = h.volts_start != null ? h.volts_start : null;
   m.health = genericHealth(m);
   m.verdict = runVerdict(m.health);
   return m;
@@ -978,6 +994,8 @@ function genericHealth(m) {
   else if (m.pos_error_max != null && m.pos_error_max > 2500) flag('estimate off the truth, max / end (sim)', 'warn', 'estimate ' + (m.pos_error_max / 1000).toFixed(1) + ' m off');
   if (m.interventions) flag('interventions (notes)', 'warn', m.interventions + ' interventions');
   if (m.completed === false) flag('completed (notes)', 'bad', 'not completed');
+  if (m.note_verdict === 'bad') flag('verdict (notes)', 'bad', 'verdict: bad');
+  else if (m.note_verdict === 'meh') flag('verdict (notes)', 'warn', 'verdict: meh');
   return h;
 }
 
@@ -985,7 +1003,10 @@ const metres = v => v == null ? '—' : (v / 1000).toFixed(1) + ' m';
 const GENERIC_ROWS = [
   ['robot', m => m.robot || '—'],
   ['mission', m => (m.mission || '—') + (m.cat ? ' (' + m.cat + ')' : '')],
+  ['experiment', m => m.experiment ? m.experiment + (m.purpose ? ': ' + m.purpose : '') : '—'],
   ['start', m => (m.start || '—').replace('T', ' ')],
+  ['code', m => m.code && m.code.commit ? m.code.commit + (m.code.dirty ? ' + uncommitted changes' : '') : '—'],
+  ['clock from', m => m.clock || '—'],
   ['length', m => f1(m.seconds, ' s')],
   ['running / paused', m => m.seconds_running == null ? '—' : f1(m.seconds_running, ' s') + ' / ' + f1(m.seconds_paused, ' s')],
   ['result', m => m.result || (m.running ? 'running' : '—')],
@@ -1001,9 +1022,12 @@ const GENERIC_ROWS = [
   ['true path (sim)', m => metres(m.true_mm)],
   ['estimate off the truth, max / end (sim)', m => m.pos_error_max == null ? '—' : metres(m.pos_error_max) + ' / ' + metres(m.pos_error_end), 'pos_error'],
   ['bumps (sim)', m => f1(m.bumps), 'bumps'],
+  ['volts at start', m => m.volts_start == null ? '—' : m.volts_start.toFixed(2) + ' V'],
   ['volts first / min / last', m => m.volts_min == null ? '—' : m.volts_first.toFixed(1) + ' / ' + m.volts_min.toFixed(1) + ' / ' + m.volts_last.toFixed(1)],
+  ['verdict (notes)', m => m.note_verdict || '—'],
   ['interventions (notes)', m => f1(m.interventions)],
   ['completed (notes)', m => m.completed == null ? '—' : m.completed ? 'yes' : 'no'],
+  ['comment (notes)', m => m.comment || '—'],
 ];
 
 // [{label, value, link, level, why}] for the summary panel and the comparison
@@ -1055,7 +1079,8 @@ function cycleRunObject(cr, used) {
                   (h && h.start ? h.start.replace('T', ' ') : cr.file);
     const r = new Run({ title, kind: 'cycle', header: h, cycles: cyc.slice(), events, end: cr.end, wallOffset, files, pseudo: null });
     r.src = cr;
-    r.notes = loaded.notes[String(cr.file).replace(/\.jsonl$/i, '')] || {};
+    r.noteKey = (h && h.id) || String(cr.file).replace(/\.jsonl$/i, '');
+    r.notes = loaded.notes[r.noteKey] || loaded.notes[String(cr.file).replace(/\.jsonl$/i, '')] || {};
     return r;
 }
 
@@ -1735,7 +1760,7 @@ function selectEvent(idx) {
 function selectSecond(s) { select({ t: 's', s }, true); }
 
 document.addEventListener('keydown', ev => {
-  if (!run || ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
+  if (!run || ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT' || ev.target.tagName === 'TEXTAREA') return;
   const k = selected ? rows.findIndex(x => isSelected(x)) : -1;
   if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
     ev.preventDefault();
@@ -1896,6 +1921,10 @@ function showSummary() {
     parts.push('thresholds ' + r.thresholds.front_obstacle + ' / ' + r.thresholds.front_clear + ' (front), ' + r.thresholds.side_obstacle + ' (side)');
   } else if (h) {
     parts.push(esc(r.robot) + ' <b>' + esc(h.mission || '') + '</b>' + (h.cat ? ' (' + esc(h.cat) + ')' : ''));
+    if (h.experiment) {
+      const why = h.experiment.purpose || '';
+      parts.push('experiment <b>' + esc(h.experiment.id) + '</b>' + (why ? ': ' + esc(why.length > 80 ? why.slice(0, 77) + '…' : why) : ''));
+    }
     if (h.sim && h.sim.world) parts.push('sim: ' + esc(h.sim.world.name || 'world'));
   } else {
     const ms = r.missionSpans.map(s => s.name);
@@ -1998,8 +2027,17 @@ function showDetail() {
       fig += '<tr><td>' + esc(f.label.trim()) + '</td><td' + (link ? ' class="link"' + link + ' title="Go to the first one"' : '') + '>' + mark + esc(f.value) + '</td></tr>';
     }
     fig += '</table>';
-    el.innerHTML = '<h2>' + esc(run.title) + '</h2><div class="sub">Click a second to expand it; click a cycle or event for its details. ' +
-      '↑ ↓ to move, → ← to expand and collapse. Esc comes back here.</div>' + fig + legendHtml();
+    const key = run.noteKey || '';
+    const panel = el.querySelector('#notesPanel');
+    if (panel && panel.dataset.key === key && notes.key === key) {
+      el.querySelector('#runHead').innerHTML = '<h2>' + esc(run.title) + '</h2>';
+      el.querySelector('#figs').innerHTML = fig + legendHtml();
+      return;
+    }
+    el.innerHTML = '<div id="runHead"><h2>' + esc(run.title) + '</h2></div><div class="sub">Click a second to expand it; click a cycle or event for its details. ' +
+      '↑ ↓ to move, → ← to expand and collapse. Esc comes back here.</div>' +
+      '<div id="notesPanel" data-key="' + esc(key) + '"></div><div id="figs">' + fig + legendHtml() + '</div>';
+    renderNotes();
     return;
   }
   let html = '';
@@ -2063,7 +2101,7 @@ function legendHtml() {
       item('rgba(214,69,69,.7)', 'dashed red: the lane\'s trigger') +
       decs.map(d => item(hashColor(d), 'reflex in control: ' + esc(d))).join('') +
       '<h3>Events</h3>' +
-      Object.entries({ mission: 'mission start, end, pause', avoid: 'signals (interrupts)', error: 'errors, failed goals', state: 'goals started and finished', other: 'other' })
+      Object.entries({ mark: 'marks (look here)', mission: 'mission start, end, pause', avoid: 'signals (interrupts)', error: 'errors, failed goals', state: 'goals started and finished', other: 'other' })
         .map(([k, t]) => item(KIND_COLOR[k], t)).join('');
   }
   return '<h3>Reading the lanes</h3>' +
@@ -2080,6 +2118,147 @@ function legendHtml() {
     Object.entries({ suspect: 'suspected phantom (viewer analysis)', mission: 'mission start and end', avoid: 'avoidance', error: 'errors and warnings', state: 'state changes', other: 'other' })
       .map(([k, t]) => item(KIND_COLOR[k], t)).join('');
 }
+
+// --- notes on a run: the quick verdict and what happened (python/autonomy/runinfo.py) -------
+// Saved to the robot that served the page or streams the run (beside its log), else downloaded
+// as <run>.notes.json to drop in beside the .jsonl.
+const notes = { key: null, draft: {}, dirty: false, status: '' };
+const NOTE_TEXT = [['expect', 'What should happen'], ['setup', 'Ground, power, anything changed on the robot'],
+                   ['comment', 'What happened (on a phone, the keyboard\'s microphone dictates)']];
+
+function notesServer() {
+  if (!run || !run.header || !run.header.id) return null;
+  if (run.src && run.src.live && live.url) return live.url;
+  if (run.src && run.src.robotBase) return run.src.robotBase;
+  if (location.protocol.startsWith('http')) return location.origin;   // perhaps the robot (else saving downloads)
+  return null;
+}
+
+function renderNotes() {
+  const el = document.getElementById('notesPanel');
+  if (!el || !run) return;
+  if (notes.key !== run.noteKey) {
+    notes.key = run.noteKey; notes.draft = Object.assign({}, run.notes || {}); notes.dirty = false; notes.status = '';
+    fetchNotes(run);
+  }
+  const d = notes.draft, on = (k, v) => d[k] === v ? ' on' : '';
+  const btn = (k, v, label, cls) => '<button class="nb' + on(k, v) + (cls ? ' ' + cls : '') + '" data-nk="' + k + '" data-nv=\'' + JSON.stringify(v) + '\'>' + label + '</button>';
+  const server = notesServer();
+  el.innerHTML = '<h3>Notes</h3><div class="notes">' +
+    '<div>' + btn('verdict', 'good', '✓ good', 'good') + btn('verdict', 'meh', '~ meh', 'meh') + btn('verdict', 'bad', '✗ bad', 'bad') + '</div>' +
+    '<div>completed ' + btn('completed', true, 'yes') + btn('completed', false, 'no') +
+    ' &nbsp; interventions <button class="nb" data-ni="-1">−</button> <b>' + (d.interventions || 0) + '</b> <button class="nb" data-ni="1">+</button></div>' +
+    NOTE_TEXT.map(([k, ph]) => '<textarea data-nt="' + k + '" rows="2" placeholder="' + esc(ph) + '">' + esc(d[k] || '') + '</textarea>').join('') +
+    '<div><button id="notesSave"' + (notes.dirty ? '' : ' disabled') + '>' + (server ? 'Save notes' : 'Download notes') + '</button> ' +
+    '<span class="sub" id="notesStatus">' + esc(notes.status || (server ? '' : 'saved as ' + (run.noteKey || 'run') + '.notes.json, to keep beside the log')) + '</span></div></div>';
+}
+
+function setNote(k, v) {
+  if (v === notes.draft[k]) v = null;   // a second tap clears it
+  if (v == null) delete notes.draft[k]; else notes.draft[k] = v;
+  notes.dirty = true; notes.status = '';
+}
+
+async function fetchNotes(r) {
+  const server = notesServer();
+  if (!server) return;
+  try {
+    const res = await fetch(server + '/notes?run=' + encodeURIComponent(r.header.id));
+    if (!res.ok) return;
+    const got = await res.json();
+    loaded.notes[r.noteKey] = got; r.notes = got; r.metrics = null;
+    if (notes.key === r.noteKey && !notes.dirty) { notes.draft = Object.assign({}, got); if (run === r) { renderNotes(); showDetail(); showSummary(); } }
+  } catch (e) { /* the robot isn't there: the notes stay as loaded */ }
+}
+
+async function saveNotes() {
+  const r = run, draft = Object.assign({}, notes.draft);
+  delete draft.updated;
+  const before = r.notes || {}, send = {};
+  for (const k of new Set([...Object.keys(before), ...Object.keys(draft)])) if (k !== 'updated') send[k] = draft[k] == null ? null : draft[k];
+  const server = notesServer();
+  if (server) {
+    try {
+      const res = await fetch(server + '/notes?run=' + encodeURIComponent(r.header.id), { method: 'POST', body: JSON.stringify(send) });
+      const got = await res.json();
+      if (!res.ok) throw new Error((got.problems || [res.status]).join('; '));
+      loaded.notes[r.noteKey] = got; r.notes = got; r.metrics = null;
+      notes.dirty = false; notes.status = 'saved on the robot';
+      if (run === r) { renderNotes(); showDetail(); showSummary(); }
+      return;
+    } catch (e) { notes.status = 'not saved on the robot (' + e.message + '): downloaded instead'; }
+  }
+  const blob = new Blob([JSON.stringify(draft, null, 1) + '\n'], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = (r.noteKey || 'run') + '.notes.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  loaded.notes[r.noteKey] = draft; r.notes = draft; r.metrics = null;
+  notes.dirty = false;
+  if (!server) notes.status = 'downloaded ' + a.download;
+  if (run === r) { renderNotes(); showDetail(); showSummary(); }
+}
+
+document.getElementById('detail').addEventListener('click', ev => {
+  const nb = ev.target.closest('[data-nk],[data-ni],#notesSave');
+  if (!nb) return;
+  if (nb.id === 'notesSave') saveNotes();
+  else if (nb.dataset.ni) { notes.draft.interventions = Math.max(0, (notes.draft.interventions || 0) + Number(nb.dataset.ni)); notes.dirty = true; notes.status = ''; renderNotes(); }
+  else { setNote(nb.dataset.nk, JSON.parse(nb.dataset.nv)); renderNotes(); }
+});
+document.getElementById('detail').addEventListener('input', ev => {
+  const k = ev.target.dataset && ev.target.dataset.nt;
+  if (!k) return;
+  if (ev.target.value) notes.draft[k] = ev.target.value; else delete notes.draft[k];
+  notes.dirty = true; notes.status = '';
+  const b = document.getElementById('notesSave'); if (b) b.disabled = false;
+});
+
+document.getElementById('markBtn').addEventListener('click', async () => {
+  const b = document.getElementById('markBtn');
+  try {
+    const res = await fetch(live.url + '/mark', { method: 'POST', body: '' });
+    if (!res.ok) throw new Error(res.status);
+    b.textContent = 'Marked ✓'; setTimeout(() => { b.textContent = 'Mark'; }, 1200);
+  } catch (e) { document.getElementById('status').textContent = 'mark not sent: ' + e.message; }
+});
+
+// The runs kept on the robot that served this page.
+async function showRobotRuns() {
+  const base = location.origin, box = document.getElementById('overlayBox');
+  let list;
+  try { const res = await fetch(base + '/runs'); if (!res.ok) throw new Error(res.status); list = await res.json(); }
+  catch (e) { document.getElementById('status').textContent = 'no run list from ' + base + ' (' + e.message + ')'; return; }
+  const exps = [...new Set(list.map(r => r.experiment).filter(Boolean))];
+  box.innerHTML = '<div class="bar"><b>Runs on the robot</b><span class="sub">' + list.length + ' runs, newest first. Click one to open it' +
+    (exps.length ? ' · experiment <select id="rrExp"><option value="">all</option>' + exps.map(x => '<option>' + esc(x) + '</option>').join('') + '</select>' : '') +
+    '</span><button id="rrClose">Close</button></div><table id="rrTable"><tr><th>run</th><th>mission</th><th>experiment</th><th>result</th><th>verdict</th><th>size</th></tr>' +
+    list.map(r => '<tr class="link" data-run="' + esc(r.id) + '" data-exp="' + esc(r.experiment || '') + '"><td>' + esc(r.id) + (r.sim ? ' (sim)' : '') + '</td><td>' + esc(r.mission || '') +
+      '</td><td>' + esc(r.experiment || '') + '</td><td>' + esc(r.running ? 'running' : r.result || (r.ended ? '' : 'no end record')) + '</td><td>' + esc(r.verdict || '') +
+      '</td><td>' + (r.bytes / 1e6).toFixed(1) + ' MB</td></tr>').join('') + '</table>';
+  document.getElementById('overlay').style.display = 'flex';
+  document.getElementById('rrClose').onclick = hideOverlay;
+  const sel = document.getElementById('rrExp');
+  if (sel) sel.onchange = () => box.querySelectorAll('tr[data-run]').forEach(tr => { tr.style.display = !sel.value || tr.dataset.exp === sel.value ? '' : 'none'; });
+  box.querySelectorAll('tr[data-run]').forEach(tr => tr.onclick = () => openRobotRun(base, tr.dataset.run));
+}
+
+async function openRobotRun(base, id) {
+  hideOverlay();
+  const liveRun = loaded.cycleRuns.find(cr => cr.live && cr.header && cr.header.id === id);
+  if (liveRun) { const r = runs.find(x => x.src === liveRun); if (r) { document.getElementById('runSelect').value = runs.indexOf(r); selectRun(r); return; } }
+  document.getElementById('status').textContent = 'loading ' + id + '…';
+  try {
+    const res = await fetch(base + '/runs/' + encodeURIComponent(id) + '.jsonl');
+    if (!res.ok) throw new Error(res.status);
+    const text = await res.text();
+    const before = loaded.cycleRuns.length;
+    await loadFiles([new File([text], id + '.jsonl')]);
+    for (const cr of loaded.cycleRuns.slice(before)) cr.robotBase = base;
+    const r = runs.find(x => x.src && x.src.robotBase === base && x.header && x.header.id === id);
+    if (r) { document.getElementById('runSelect').value = runs.indexOf(r); selectRun(r); }
+  } catch (e) { document.getElementById('status').textContent = 'could not open ' + id + ': ' + e.message; }
+}
+document.getElementById('robotRunsBtn').addEventListener('click', showRobotRuns);
 
 document.getElementById('detail').addEventListener('click', ev => {
   const t = ev.target.closest('[data-cyc],[data-sec],[data-ev]');
@@ -2741,6 +2920,7 @@ function startLive(url) {
   live.es.onmessage = ev => { try { liveRecord(JSON.parse(ev.data)); } catch (e) { /* skip a bad record */ } };
   liveTick();
   document.getElementById('liveBtn').textContent = 'Stop live';
+  document.getElementById('markBtn').style.display = '';
   document.getElementById('followBox').style.display = '';
   document.getElementById('empty').style.display = 'none';
   liveStatus();
@@ -2751,6 +2931,7 @@ function stopLive() {
   if (live.timer) clearTimeout(live.timer);
   live.es = null; live.timer = null;
   document.getElementById('liveBtn').textContent = 'Live';
+  document.getElementById('markBtn').style.display = 'none';
   document.getElementById('followBox').style.display = 'none';
   liveStatus();
 }
@@ -2871,6 +3052,9 @@ if (fileParams.length) {
 }
 // Served by a live receiver (Roz's: http://localhost:8765/): go live straight away.
 else if (location.protocol.startsWith('http') && !/[?&]nolive\b/.test(location.search)) startLive(location.origin);
+// Served by a robot (python/autonomy/live.py): its runs can be opened and annotated.
+if (location.protocol.startsWith('http')) fetch(location.origin + '/runs').then(res => res.ok ? res.json() : null)
+  .then(list => { if (Array.isArray(list)) document.getElementById('robotRunsBtn').style.display = ''; }, () => {});
 </script>
 </body>
 </html>

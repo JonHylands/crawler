@@ -37,6 +37,18 @@ For example, from the repository's root:
   bumps. Blue values jump to the first instance. Each figure is checked (✓ ⚠ ✗), and the worst is
   the run's verdict, in the summary bar and the run menu. Roz's runs get Roz's own figures and
   verdict instead (they match `Roz/python/roz/analyse.py`).
+- **Notes** (in the run summary): the quick verdict (good, meh, bad), completed, a count of
+  interventions, and what should have happened, the setup and what did happen (on a phone, the
+  keyboard's microphone dictates). Viewing a run from the robot (live, its run list, or
+  `?file=runs/...`), **Save notes** saves them on the robot beside the log, as `<run>.notes.json`.
+  Otherwise **Download notes** saves the file, to put beside the `.jsonl`. Notes dropped in with a
+  log are read too. The verdict and the rest show in the figures, and a bad verdict or a run not
+  completed marks the run.
+- **What the run was**: its experiment (in the summary bar), the code version (and whether it had
+  uncommitted changes), where the clock came from, and the battery at the start, from the header.
+- **Marks**: "look here" events (teal), from the **Mark** button while live (later, the URC).
+- **Robot's runs** (shown when the robot served the page): the runs it has kept, newest first,
+  with their experiment and verdict. Click one to open it and add notes.
 - **Compare runs** puts every loaded run's figures side by side and copies them as a Markdown table.
   Roz's and Crawler's runs can be compared together; each fills in its own rows.
 - **Map** (top right). The estimated path (dashed purple) and the robot at the focus cycle (the

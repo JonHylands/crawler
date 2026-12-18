@@ -33,7 +33,19 @@ line per tick, with everything the brain saw and decided (`autonomy/cyclelog.py`
 format `../viewer/cycle-log-format.md`). Open them in the run timeline viewer,
 `../viewer/timeline.html` (Roz's logs too: `../viewer/README.md`). The robot also serves the viewer
 live, at `http://<robot>:8765/` (`--live-port 0` turns it off; in the sim, `--sim --live`), so a
-phone or tablet on its network can watch a run as it happens. To replay one through today's code:
+phone or tablet on its network can watch a run as it happens, mark moments ("look here"), and add
+notes to it (a verdict, interventions, what happened) that the robot keeps beside the log.
+
+Each run's log says what it was for. Before a session, set the experiment the runs belong to; it
+carries over to every run until changed, and can be changed while the robot's program runs:
+
+    python3 -m autonomy.runinfo experiment blocked-walk "Does the escape free a held robot?"
+    python3 -m crawler --experiment blocked-walk --purpose "..."     # the same, when starting
+    python3 -m autonomy.runinfo list logs/runs --experiment blocked-walk --markdown
+
+The last prints the experiment's runs as a table for its file in `../experiments/`. The header
+also records the code version, the clock's source and the battery at the start
+(`autonomy/runinfo.py`). To replay one through today's code:
 
     python3 -m autonomy.replay logs/runs/<run>.jsonl               # 0 differences = same decisions
     python3 -m autonomy.replay logs/runs/<run>.jsonl --events

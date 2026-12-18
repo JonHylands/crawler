@@ -41,6 +41,12 @@ What the viewer reads, beyond version 1's `ms`, `start` and `mission`:
 | `volts` | The volts lane's scale `{lo, hi, low}`. Without it, Roz's 3S pack (low under 9.6 V), else the data's range. |
 | `sim` | Simulated runs only: `{world}`. The world, in mm: `walls` `[x1, y1, x2, y2]`, `posts` `[x, y, r]` (round things that block: trees, posts), `areas` `[x, y, r]` (patches that don't block: rough ground), `marks` `{x, y, name, kind}` (cones, decoys), `start`. |
 | `definition`, `profile`, `summary` | For replay: the mission's definition, the robot profile it ran with, and the mission's summary at the start. |
+| `id` | The run's id: its file name without `.jsonl` (`2026-12-18_09-35-19_Park-course`). Its notes are `<id>.notes.json` beside it. |
+| `code` | The code that ran: `{commit, dirty, branch}` from git (`dirty`: there were uncommitted changes). Missing if the code isn't a git checkout. |
+| `clock` | Where the computer's clock came from: `ntp`, `gps`, `unsynced` (a Pi with no network can be far out), `sim`, or null (can't tell). |
+| `experiment` | The experiment the run belongs to, set before the session and kept for later runs: `{id, purpose, set}` (`python/autonomy/runinfo.py`). |
+| `volts_start` | The battery at the first cycle, when the platform reads it. |
+| `config` | The robot's own settings (Crawler: `crawler/config.py`'s `CrawlerConfig`, every field). |
 
 ## `c`: one control cycle
 
@@ -77,6 +83,16 @@ field). The goal engine's lines are `Start <goal>`, `Succeeded|Failed|Abandoned 
 `Signal <condition>: <reason>` and `Mission start: <name>`. The viewer colours them as goal
 changes, errors (failed) and interrupts (signals). An event belongs to the first cycle stamped at
 or after it.
+
+`src` `Mark` is a mark: someone said "look here" (the viewer's Mark button, later the URC's). Its
+`msg` is the text given, or `look here`.
+
+## Notes on a run: `<id>.notes.json`
+
+Beside the log, all optional, written after the run (the viewer's notes panel, or by hand):
+`verdict` (`good`, `meh`, `bad`), `completed` (true or false), `interventions` (a count), `expect`,
+`setup` and `comment` (text), plus Roz's `test`, `floor`, `measured_mm`, `snags` and `stuck`. The
+robot adds `updated`. `python/autonomy/runinfo.py` checks them.
 
 ## `end`: the run finished
 

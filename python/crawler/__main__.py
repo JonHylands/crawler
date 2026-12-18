@@ -41,7 +41,8 @@ def start_live(args, default_host):
     hub = LiveHub()
     host = args.live_host or default_host
     try:
-        server = serve_live(hub, host, args.live_port)
+        server = serve_live(hub, host, args.live_port,
+                            runs_dir=os.path.join(args.log_dir, 'runs') if args.log_dir else None)
     except OSError as ex:
         log('No live viewer on port {}: {}'.format(args.live_port, ex), 'Crawler')
         return None
@@ -171,6 +172,9 @@ def main(argv=None):
     parser.add_argument('--no-camera', action='store_true')
     parser.add_argument('--no-cones', action='store_true', help='the OAK-D for depth only, no cone detector')
     parser.add_argument('--log-dir', default='logs')
+    parser.add_argument('--experiment', help='new runs belong to this experiment (kept for later runs; '
+                                             '"none" clears it): see autonomy/runinfo.py')
+    parser.add_argument('--purpose', default='', help='with --experiment: what it\'s trying to find out')
     parser.add_argument('--live', action='store_true', help='sim: serve the live run viewer, and run in real time')
     parser.add_argument('--live-port', type=int, default=8765, help='the live run viewer\'s port (0: none)')
     parser.add_argument('--live-host', help='the address it listens on (default: all on the robot, '
@@ -179,6 +183,16 @@ def main(argv=None):
     from crawler.catalog import make_catalog
     from autonomy.log import configure
     configure(log_dir=args.log_dir, robot='crawler', echo=not args.sim or args.web)
+    if args.experiment:
+        from autonomy import runinfo
+        if args.experiment.lower() == 'none':
+            runinfo.clear_experiment(args.log_dir)
+        else:
+            try:
+                exp = runinfo.set_experiment(args.log_dir, args.experiment, args.purpose)
+            except ValueError as ex:
+                sys.exit(str(ex))
+            print('New runs belong to experiment {}'.format(exp['id']))
     catalog = make_catalog()
     if args.list:
         for c in catalog.categories:

@@ -16,6 +16,7 @@ import time
 
 from . import cyclelog
 from . import log as text_log
+from . import runinfo
 from .brain import Brain
 from .control import URCControl
 from .engine import Intent
@@ -155,19 +156,40 @@ class Controller:
         self.mission_ticks = 0
         if self.log_dir or self.live is not None:
             stamp = time.strftime('%Y-%m-%d_%H-%M-%S')
-            path = (os.path.join(self.log_dir, 'runs', '{}_{}.jsonl'.format(stamp, name.replace(' ', '-')))
-                    if self.log_dir else None)
-            header = {'robot': self.profile.name, 'start': time.strftime('%Y-%m-%dT%H:%M:%S'), 'ms': self.ms(),
+            run_id = '{}_{}'.format(stamp, ''.join(ch if ch.isalnum() or ch in '-_.' else '-' for ch in name))
+            path = None
+            if self.log_dir:
+                base, n = run_id, 1
+                while os.path.exists(os.path.join(self.log_dir, 'runs', run_id + '.jsonl')):
+                    n += 1                          # two runs in one second: never overwrite one
+                    run_id = '{}-{}'.format(base, n)
+                path = os.path.join(self.log_dir, 'runs', run_id + '.jsonl')
+            header = {'robot': self.profile.name, 'id': run_id, 'start': time.strftime('%Y-%m-%dT%H:%M:%S'), 'ms': self.ms(),
                       'mission': name, 'cat': entry.get('cat') or cat, 'summary': mission.summary(),
                       'definition': entry.get('definition'), 'profile': vars(self.profile),
                       'cycle_ms': int(round(self.TICK_S * 1000)), 'frame': 'enu',
                       'body': cyclelog.default_body(self.profile), 'lanes': cyclelog.default_lanes(self.profile)}
             header.update(self.platform.log_header())
+            header.update(self.run_info(header))
             self.cycle_log = cyclelog.CycleLog(path, header, live=self.live)
             if not self.listening:
                 text_log.add_listener(self.log_event)
         log('Mission {} started (paused)'.format(name), 'Mission')
         return True
+
+    def run_info(self, header):
+        """What this run represents, stamped in its header (runinfo.py): the code version, where
+        the clock came from, and the current experiment. The platform may have said already."""
+        info = {}
+        code = runinfo.code_version()
+        if code:
+            info['code'] = code
+        if 'clock' not in header:
+            info['clock'] = 'sim' if header.get('sim') else runinfo.clock_source()
+        experiment = runinfo.current_experiment(self.log_dir)
+        if experiment:
+            info['experiment'] = experiment
+        return info
 
     def ms(self):
         """The cycle log's clock: milliseconds of the controller's clock (on the robot, the
@@ -203,6 +225,9 @@ class Controller:
         dt = 0.0 if self.last_tick is None else now - self.last_tick
         self.last_tick = now
         sensors = self.platform.read()
+        if self.live is not None:
+            for text in self.live.take_marks():   # marks from the viewer: logged on this thread
+                log(text or 'look here', 'Mark')
         for packet in self.platform.urc_packets():
             if isinstance(packet, dict):
                 self.handle_packet(packet)
@@ -217,6 +242,8 @@ class Controller:
             self.range_info = cyclelog.range_info(sensors)
             if self.cycle_log is not None:
                 self.cycle_log.header.update(self.range_header())
+                if sensors.voltage is not None:
+                    self.cycle_log.header['volts_start'] = round(sensors.voltage, 2)
                 self.cycle_log.complete_header()
         readings = cyclelog.sensors_record(sensors, self.range_info)
         sensors = cyclelog.sensors_from_record(readings, self.range_info)

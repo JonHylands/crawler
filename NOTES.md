@@ -2,7 +2,7 @@
 
 Decisions and ideas that aren't in the code yet. Newest first within each section.
 
-## Designed, not built
+## In progress
 
 ### Run tracking, video and the URC trigger (designed 2026-12-18)
 
@@ -10,6 +10,24 @@ Agreed in discussion with Jon. It's for many on-robot runs and baselines. Build 
 code only, in the shared tools (`python/autonomy`, `viewer/`) where it isn't Crawler-specific. Roz
 stays on its own controller for now and gets all of this when it moves to the shared controller
 (see "Later: moving Roz to the shared controller" below), so don't add any of it to Roz's code.
+
+**Built (2026-12-18):**
+- The header stamp: run `id`, `code` (git commit, dirty), `clock`, `experiment`, `volts_start`,
+  and Crawler's whole `config` (`autonomy/runinfo.py`, `Controller.run_info`).
+- The current experiment, kept in `<log dir>/experiment.json`: `python3 -m autonomy.runinfo
+  experiment ID "purpose"`, or `python3 -m crawler --experiment ID --purpose ...`.
+- Notes: `<id>.notes.json`, checked by `runinfo.write_notes`. The viewer's notes panel (verdict
+  buttons, completed, interventions, expect, setup, comment) saves them on the robot, or
+  downloads them for a run opened from a file.
+- The robot's live server: `/runs`, `/runs/<id>.jsonl`, `/notes?run=`, `/mark`. The viewer's
+  **Robot's runs** lists them; **Mark** (while live) drops a mark, logged on the controller's thread.
+- `python3 -m autonomy.runinfo list ... --markdown` for an experiment file's table, and
+  `experiments/` with a README and a template.
+
+**Still to build:** the URC trigger and the URC's mark button (urc-large), with the mode logged in
+the header and trigger releases as events; setting Crawler's clock from GPS (`clock: gps`); video
+(matching clips to runs, the clapperboard QR code, playing a clip beside the run in the viewer);
+a metrics script for Crawler's baselines, like Roz's `roz.analyse`.
 
 **What each run represents: three layers, each holding what it can best know.** Nothing is
 required: a run with no notes still says what it was for.

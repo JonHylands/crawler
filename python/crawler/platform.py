@@ -192,7 +192,8 @@ class CrawlerPlatform(Platform):
         p = self.profile
         header = {'body': {'kind': 'car', 'length': int(p.length * 1000), 'width': int(p.width * 1000),
                            'front': int(p.front_offset * 1000), 'wheelbase': WHEELBASE_MM,
-                           'max_steer': MAX_STEER_DEG}}
+                           'max_steer': MAX_STEER_DEG},
+                  'config': dataclasses.asdict(self.c)}   # every setting the run used
         if self.sim_log is not None:
             header['sim'] = self.sim_log.header()
         return header

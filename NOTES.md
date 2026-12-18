@@ -6,9 +6,10 @@ Decisions and ideas that aren't in the code yet. Newest first within each sectio
 
 ### Run tracking, video and the URC trigger (designed 2026-12-18)
 
-Agreed in discussion with Jon. It's for many on-robot runs and baselines, on Roz and Crawler alike,
-so it belongs in the shared tools (`python/autonomy`, `viewer/`). Roz stays on its own controller
-for now; it can use this through its own logger once that's ported.
+Agreed in discussion with Jon. It's for many on-robot runs and baselines. Build it in the crawler
+code only, in the shared tools (`python/autonomy`, `viewer/`) where it isn't Crawler-specific. Roz
+stays on its own controller for now and gets all of this when it moves to the shared controller
+(see "Later: moving Roz to the shared controller" below), so don't add any of it to Roz's code.
 
 **What each run represents: three layers, each holding what it can best know.** Nothing is
 required: a run with no notes still says what it was for.
@@ -22,8 +23,9 @@ required: a run with no notes still says what it was for.
    - the URC's mode for the run (touch or hold-to-run);
    - the **current experiment** and a one-line purpose. These are set once before a session and
      carry over to each run until changed: a command-line flag first, a URC choice later perhaps.
-2. **Per-run notes, straight after the run, all optional.** Roz's existing `<run>.notes.json`
-   beside the log (format in Roz's `python/roz/analyse.py`), extended:
+2. **Per-run notes, straight after the run, all optional.** A `<run>.notes.json` beside the log,
+   starting from the format Roz already uses (`../Roz/python/roz/analyse.py`, read by the viewer
+   already), extended:
    - `expect`: what should happen;
    - `setup`: floor or ground, wall or battery power, anything rewired;
    - a quick verdict: good, meh or bad, three buttons;
@@ -38,8 +40,8 @@ required: a run with no notes still says what it was for.
    - a table of the runs made: log file name, what it did, outcome;
    - the conclusion.
 
-   A baseline is an experiment marked as one, with its metrics table pasted in (Roz:
-   `roz.analyse --markdown`). Later experiments name the baseline they compare against. Experiment
+   A baseline is an experiment marked as one, with its metrics table pasted in (a metrics script
+   for Crawler, like Roz's `roz.analyse --markdown`). Later experiments name the baseline they compare against. Experiment
    files point to logs by name: logs stay out of git, and travel by Dropbox or the receiver.
 
 **During a run: marks.** A mark button on the URC's run screen drops a timestamped "look here"
@@ -131,3 +133,22 @@ confidence. That shows where ConeSlayer drops out and how steady its bearing is 
   5 m" mission is for this), the encoder, IMU yaw and steering signs, and the GPS port. The rear
   range sensors are settled: -135, 180 and +135 degrees.
 - **Roz's viewer** could be replaced by the shared one in `viewer/` (ask before touching Roz).
+
+## Later: moving Roz to the shared controller
+
+Discussed 2026-12-18. Roz stays on its own controller for now, and work on Roz carries on in its
+own repo: it needs much more on-floor testing and baselines first. The new features designed here
+(run tracking, logging, video, the URC trigger) go into the crawler code only, made generic where
+that makes sense, so Roz gets them essentially for free when it moves over. The plan, when it's
+time:
+- Sim first: measure the engine's tick cost on Roz's Pi Zero 2 W; build a Roz platform around its
+  gait, IK and servos; run Quick Trip on the engine in Roz's sim and compare with Roz's walking
+  metrics (`roz.analyse`, its task 2 baselines).
+- Then Wander (a new goal), then Roz's stuck detection as a monitor and its escape as a goal,
+  keeping their logic and checking against the sim results in Roz's work list.
+- Keep Roz's old navigators selectable until the new path matches them on the floor.
+- Generic changes it needs: a sideways component in the motion command; range sensors that move
+  (on Roz's head); an indoor position estimate behind the platform. Keep Roz's separate logger
+  process and desktop receiver: right for a Pi Zero.
+- Decide where the shared code lives (its own repo, or copies checked by a test) before Roz uses it.
+- It's Roz's work-list task 16a ("Behaviour architecture") done with the shared engine.

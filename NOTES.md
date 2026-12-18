@@ -24,8 +24,8 @@ stays on its own controller for now and gets all of this when it moves to the sh
 - `python3 -m autonomy.runinfo list ... --markdown` for an experiment file's table, and
   `experiments/` with a README and a template.
 
-**Still to build:** the URC trigger and the URC's mark button (urc-large), with the mode logged in
-the header and trigger releases as events; setting Crawler's clock from GPS (`clock: gps`); video
+**Still to build:** the trigger on the small URC (below), with the mode logged in the header and
+trigger releases as events; the Mark button on the phone URC page; setting Crawler's clock from GPS (`clock: gps`); video
 (matching clips to runs, the clapperboard QR code, playing a clip beside the run in the viewer);
 a metrics script for Crawler's baselines, like Roz's `roz.analyse`.
 
@@ -62,7 +62,7 @@ required: a run with no notes still says what it was for.
    for Crawler, like Roz's `roz.analyse --markdown`). Later experiments name the baseline they compare against. Experiment
    files point to logs by name: logs stay out of git, and travel by Dropbox or the receiver.
 
-**During a run: marks.** A mark button on the URC's run screen drops a timestamped "look here"
+**During a run: marks.** A mark button on the phone URC page drops a timestamped "look here"
 event into the log; the viewer lists the marks and jumps to them. In hold-to-run, a trigger release
 is logged as its own event, so the viewer shows which pauses were the operator letting go.
 
@@ -91,33 +91,46 @@ is logged as its own event, so the viewer shows which pauses were the operator l
   first experiment for the benched cone servoing below. Crawler could also start and stop the GoPro
   over Bluetooth at mission start and end.
 
-**The URC trigger (urc-large work; see its `docs/next-steps.md`).** A single hold button on a cable
-plugged into the URC that's in control, with a second line that tells the URC it's plugged in. Both
-are active low with pull-ups, as on the old MicroPython URC (`../urc/code/rover_window.py`), which
-already does hold-to-run (`MissionRun` in `robot_session.py`): port its logic. Two of its rules to
-keep:
+**Which URC (decided 2026-12-18).** URC-LARGE is parked: the phone URC works well enough to replace
+it. Roz is dropping its ESP32 altogether (worked on in Roz's own session). Crawler keeps its
+ESP32-S3 bridge, for the trigger only:
+- **Everyday, casual testing: the phone** (the web URC, served by the Pi). Missions, config and
+  everything else live there. Touch mode: pause on touch-down anywhere on the run screen's large
+  area, at once, however long the press; Mark in a corner. The board doesn't hear the phone itself:
+  the Pi passes the mission state on (`urc_event`), and the board's 250 ms watchdog on the Pi's
+  commands stops the robot if the Pi hangs. **To check before field use:** that the Pi pauses
+  when the phone's page goes quiet (out of range, screen locked, browser in the background); the
+  board's own 6 s link timeout only covers the handheld.
+- **With a failsafe trigger (competitions): the small original URC** (MicroPython, `../urc/code`,
+  the 1.28" one with the trigger), over ESP-NOW to Crawler's ESP32-S3. It already drives Crawler
+  end to end in the sim (`tests/test_old_urc.py`). It becomes much simpler in software: Crawler
+  only, no other robots, no config or mission screens (the phone does those). Its screen shows
+  the trigger state, the link, and the URC's own battery: its voltage and whether it's charging
+  (it charges over USB). The old code already reads the battery (ADC pin 1, a 200K/100K divider,
+  calibrated in `util.get_battery_level`) and calls it charging above 4.3 V (`admin_window.py`).
+  That guess can't tell "charging" from "full, still on USB"; if the charger chip's status pin
+  reaches a GPIO, read that instead. The robot's battery (`rv`, as `rover_window.py` shows it)
+  could go beside it, once the STM32 reads it (`BATTERY_DIVIDER`).
+
+**The trigger, on the small URC.** A single hold button on a cable, with a second line that tells
+the URC it's plugged in. Both are active low with pull-ups (`../urc/code/rover_window.py`). The old
+URC already does hold-to-run (`MissionRun` in `robot_session.py`): keep its logic. Rules:
 - the trigger must be released once after the mission opens before it can start the robot;
 - paused is repeated every second, running never, so after a lost link the robot stays stopped
-  until the trigger is pressed again.
-- **The plug sets the mode:** trigger plugged in means hold-to-run, for competitions; no trigger
-  means touch mode, tap to pause, as today, for casual testing. Press-to-stop is not planned.
-- **The mode is fixed when a run starts.** Unplugging mid-run counts as a release: the robot
-  pauses, and the URC does not drop into touch mode. Plug it back in and hold, or end the run.
-- **Any fault reads as "not held":** with both lines active low, a cut button wire reads released
-  and a cut detect wire reads unplugged; both pause.
-- **Starting in hold-to-run:** the mission starts paused, as now, and holding the trigger sets it
-  going. The URC never sends go without the button held.
-- **Losing the URC:** in hold-to-run, the URC sends HELLO more often, and the robot's link timeout
-  drops from 6 s to about 1 s for the run.
-- **Touch mode:** pause on touch-down anywhere on the run screen's large area, at once, however
-  long the press (a panicked press is often held). The mark button is separate, in a corner, so a
-  long press never has to mean anything but pause.
+  until the trigger is pressed again;
+- **any fault reads as "not held":** a cut button wire reads released and a cut detect wire reads
+  unplugged; both pause, and unplugging mid-run counts as a release;
+- the mission starts paused, and holding the trigger sets it going; the URC never sends go without
+  the button held;
+- in hold-to-run, the URC sends HELLO more often, and the robot's link timeout drops from 6 s to
+  about 1 s for the run.
 - **Still to check:** whether Crawler's STM32 acts on a pause straight from the bridge
   (`URC_STATE`), rather than waiting for the Pi to pass it on. It should, so a stuck Pi can't delay
   a stop.
-- A second URC can't stop the robot today: only the controlling URC's packets reach the robot
-  (`autonomy/control.py`). The trigger is on the controlling URC, so that's fine. "Any known URC
-  may pause; only the controller may start" would still be a good rule to add one day.
+- **Open:** with the phone choosing the mission and the small URC holding the trigger, two URCs
+  are in play. Which one controls, how the handover goes (`autonomy/control.py` only listens to the
+  controlling URC), and whether the phone may still pause during a trigger run ("any known URC may
+  pause; only the controller may start" would be a good rule).
 
 ## Benched
 
@@ -145,8 +158,9 @@ confidence. That shows where ConeSlayer drops out and how steady its bearing is 
 Not to build until both robots are much further along. Ignores the competition trigger. For both
 robots, in the shared tools; Jon uses Android.
 
-**Why the phone:** it's always in Jon's pocket, so for casual testing it beats URC-LARGE. The web
-URC already runs in a phone browser; the round URC leaves most of the screen free for more.
+**Why the phone:** it's always in Jon's pocket, and it is now the everyday URC (see "Which URC"
+above). The round URC leaves most of the screen free for more. Spoken announcements, Mark and
+voice notes on the URC page are near-term work, not benched; the rest of this waits.
 
 **The phone page:** the web URC plus:
 - Spoken announcements from the run's events ("cone 3 touched", "stuck, escaping", "battery low"),

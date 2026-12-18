@@ -45,7 +45,13 @@ carries over to every run until changed, and can be changed while the robot's pr
 
 The last prints the experiment's runs as a table for its file in `../experiments/`. The header
 also records the code version, the clock's source and the battery at the start
-(`autonomy/runinfo.py`). To replay one through today's code:
+(`autonomy/runinfo.py`). For a run's figures (the same ones the viewer shows: objectives touched
+and when, the score, escapes, reflexes, speed, the log's health, the notes, and a verdict):
+
+    python3 -m autonomy.analyse logs/runs/<run>.jsonl
+    python3 -m autonomy.analyse logs/runs --experiment blocked-walk --markdown   # runs as columns
+
+To replay one through today's code:
 
     python3 -m autonomy.replay logs/runs/<run>.jsonl               # 0 differences = same decisions
     python3 -m autonomy.replay logs/runs/<run>.jsonl --events
@@ -60,7 +66,8 @@ Tests (about 7 s; they include whole sim missions and the firmware's safety rule
 
 Missions are JSON files in `crawler/missions/` and `~/crawler-missions/`. Positions are given as
 `x`/`y` metres from the start, or as `lat`/`lon`. `sim_world` names the world in
-`crawler/worlds/` the sim uses for that mission.
+`crawler/worlds/` the sim uses for that mission. `"sim_only": true` marks a test written for a sim
+world (the Wall run): the sim lists it under Sim tests, and the robot doesn't offer it.
 
 ## What decides what
 

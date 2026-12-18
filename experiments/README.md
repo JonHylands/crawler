@@ -18,11 +18,14 @@ How a session goes:
 3. During the runs, open `http://<robot>:8765/` on a phone or tablet. **Mark** flags a moment to
    look at later. After each run, tap a verdict in the notes panel and say what happened, if
    anything.
-4. Afterwards, at a desk, paste the runs table into the file and write the conclusion:
+4. Afterwards, at a desk, paste the runs table and their figures into the file and write the
+   conclusion:
 
        python3 -m autonomy.runinfo list logs/runs --experiment blocked-walk --markdown
+       python3 -m autonomy.analyse logs/runs --experiment blocked-walk --markdown
 
-A **baseline** is an experiment marked as one, with the figures to compare against. Later
+A **baseline** is an experiment marked as one, with the figures (`autonomy.analyse`) to compare
+against. Later
 experiments name the baseline they compare with.
 
 The full design is in `../NOTES.md` ("Run tracking, video and the URC trigger").

@@ -59,6 +59,11 @@ class Controller:
 
     TICK_S = 0.05                 # 20 Hz: the platform's STM32 runs its own 50 Hz loop below this
     TELEMETRY_S = 0.2
+    # A running mission pauses when the controlling URC goes this long unheard, if it says HELLO
+    # (every 2 s). Crawler's STM32 does the same for the handheld, but a web URC's packets never
+    # reach the board: this is the only link check a phone gets. The pause holds until the URC
+    # says go again.
+    LINK_S = 6.0
 
     def __init__(self, platform, catalog, clock=time.monotonic, log_dir=None, layers=None,
                  monitors=None, check_packets=False, sleep=time.sleep, live=None):
@@ -71,7 +76,8 @@ class Controller:
         self.layers_factory = layers
         self.monitors_factory = monitors
         self.check_packets = check_packets
-        self.control = URCControl(self.send, on_handover=self.handover)
+        self.control = URCControl(self.send, on_handover=self.handover, clock=clock)
+        self.hello_from = set()            # the URCs that say HELLO: only they get the link check
         self.brain = None
         self.mission_name = None
         self.paused = True
@@ -104,12 +110,27 @@ class Controller:
                 log('Packet off-protocol: {} {}'.format(packet, problems), 'URC')
         self.platform.send_urc(packet)
 
+    def check_link(self, now):
+        """Pause a running mission whose URC has gone quiet (LINK_S)."""
+        urc = self.control.controller
+        if self.brain is None or self.paused or urc not in self.hello_from:
+            return
+        quiet = now - self.control.heard.get(urc, now)
+        if quiet <= self.LINK_S:
+            return
+        log('URC {} not heard for {:.1f} s: paused until it says go'.format(self.control.name(urc), quiet), 'URC')
+        self.paused = True
+        if hasattr(self.platform, 'mission_event'):     # Crawler: a web URC's state goes to the board
+            self.platform.mission_event({'type': 'MISSION-STATUS', 'paused': True, 'urc': urc})
+
     def handover(self, old, new):
         if old is not None and self.brain is not None:
             log('Control handed over during a mission: ending it', 'URC')
             self.end_mission('control handed over')
 
     def handle_packet(self, packet):
+        if packet.get('type') == 'HELLO' and isinstance(packet.get('urc'), str):
+            self.hello_from.add(packet['urc'])
         if not self.control.admit(packet):
             return
         kind = packet.get('type')
@@ -231,6 +252,7 @@ class Controller:
         for packet in self.platform.urc_packets():
             if isinstance(packet, dict):
                 self.handle_packet(packet)
+        self.check_link(now)
         if self.brain is None:
             self.platform.command(Intent.stop('no mission'), sensors)
             return None

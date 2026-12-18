@@ -193,7 +193,7 @@ def main(argv=None):
             except ValueError as ex:
                 sys.exit(str(ex))
             print('New runs belong to experiment {}'.format(exp['id']))
-    catalog = make_catalog()
+    catalog = make_catalog(sim=args.sim)
     if args.list:
         for c in catalog.categories:
             print(c['name'])

@@ -25,6 +25,11 @@ changed on the robot or in the code since the baseline (the commit is in each ru
 
 Paste: `python3 -m autonomy.runinfo list logs/runs --experiment <id> --markdown`
 
+## Figures
+
+Paste: `python3 -m autonomy.analyse logs/runs --experiment <id> --markdown` (a baseline's are what
+later experiments compare against)
+
 ## What happened
 
 Observations beyond the table: marks worth looking at (run, time), video clips, surprises.

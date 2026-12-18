@@ -948,9 +948,31 @@ function genericMetrics(r) {
   if (abandoned.length) m.links.abandoned = { ev: abandoned[0] };
   if (signals.length) m.links.signals = { ev: signals[0] };
   if (started.length) m.links.goals = { ev: started[0] };
+  m.marks = r.events.filter(e => e.src === 'Mark').length;
+  // Escapes: each "Get unstuck" goal, from its start to its end.
+  m.escapes = 0; m.seconds_escaping = 0;
+  let since = null;
+  for (const [i, e] of r.events.entries()) {
+    if (e.src !== 'Engine' || e.origin === 'viewer analysis') continue;
+    if (/^Start Get unstuck/.test(e.msg)) { m.escapes++; if (since == null) since = e.ms; if (m.links.escapes == null) m.links.escapes = { ev: i }; }
+    else if (since != null && /^(Succeeded|Failed|Abandoned) Get unstuck/.test(e.msg)) { m.seconds_escaping += (e.ms - since) / 1000; since = null; }
+  }
+  // The mission's objectives, as it ended (or as it began, without an end record).
+  const summary = (r.end && r.end.summary) || h.summary || {};
+  const objectives = summary.objectives || [];
+  m.objectives = objectives.length;
+  m.objectives_touched = objectives.filter(o => o.touched).length;
+  m.objectives_failed = objectives.filter(o => o.failed).map(o => o.name);
+  const finals = objectives.filter(o => o.role === 'final');
+  m.final_touched = finals.length ? !!finals[0].touched : null;
+  m.objective_times = (summary.log || []).map(x => ({ objective: x.objective, t: x.t, result: x.result }));
+  const score = /finished in ([\d.]+) s, score ([\d.]+)/.exec(m.result || '');
+  m.finish_s = score ? parseFloat(score[1]) : null;
+  m.score = score ? parseFloat(score[2]) : null;
   const pathLen = get => { let t = 0, any = false; for (let i = 1; i < c.length; i++) { const a = get(c[i - 1]), b = get(c[i]); if (a && b) { any = true; t += Math.hypot(b[0] - a[0], b[1] - a[1]); } } return any ? t : null; };
   m.estimated_mm = pathLen(x => x.pos);
   m.true_mm = pathLen(x => x.true);
+  m.speed_running = m.estimated_mm != null && m.seconds_running ? m.estimated_mm / 1000 / m.seconds_running : null;
   // The estimate against the truth (a simulated run): both start at the same place.
   const first = c.find(x => x.pos && x.true);
   if (first) {
@@ -989,6 +1011,8 @@ function genericHealth(m) {
   if (m.error_events) flag('error events', 'warn', m.error_events + ' errors, warnings or failed goals');
   if (m.goals_failed) flag('goals started (failed, abandoned)', 'warn', m.goals_failed + ' goal' + (m.goals_failed > 1 ? 's' : '') + ' failed');
   if (m.result && !/succeeded/i.test(m.result)) flag('result', 'warn', 'result: ' + m.result);
+  if (m.objectives_failed && m.objectives_failed.length) flag('objectives touched', 'warn', 'missed ' + m.objectives_failed.join(', '));
+  if (m.escapes) flag('escapes', 'warn', m.escapes + ' escape' + (m.escapes > 1 ? 's' : ''));
   if (m.bumps) flag('bumps (sim)', 'warn', m.bumps + ' bump' + (m.bumps > 1 ? 's' : ''));
   if (m.pos_error_max != null && m.pos_error_max > 5000) flag('estimate off the truth, max / end (sim)', 'bad', 'estimate ' + (m.pos_error_max / 1000).toFixed(1) + ' m off');
   else if (m.pos_error_max != null && m.pos_error_max > 2500) flag('estimate off the truth, max / end (sim)', 'warn', 'estimate ' + (m.pos_error_max / 1000).toFixed(1) + ' m off');
@@ -1011,6 +1035,11 @@ const GENERIC_ROWS = [
   ['running / paused', m => m.seconds_running == null ? '—' : f1(m.seconds_running, ' s') + ' / ' + f1(m.seconds_paused, ' s')],
   ['result', m => m.result || (m.running ? 'running' : '—')],
   ['ended', m => m.end_reason || '—'],
+  ['objectives touched', m => !m.objectives ? '—' : m.objectives_touched + ' of ' + m.objectives +
+     (m.final_touched != null ? ' (final: ' + (m.final_touched ? 'yes' : 'no') + ')' : '')],
+  ['objectives at (mission time)', m => !m.objective_times.length ? '—' : m.objective_times.filter(x => x.t != null)
+     .map(x => x.objective + ' ' + Math.round(x.t) + ' s' + (/succeeded/.test(x.result || '') ? '' : ' ✗')).join(', ')],
+  ['score', m => f1(m.score)],
   ['cycles (skipped, dropped)', m => m.cycles == null ? '— (text log)' :
      m.cycles + ' (' + m.skipped + ', ' + (m.ended_cleanly ? m.dropped : m.running ? 'running' : 'no end record') + ')'],
   ['cycle interval mean / max', m => m.cycle_ms_mean == null ? '—' : f1(m.cycle_ms_mean) + ' / ' + f1(m.cycle_ms_max) + ' ms', 'cycle_ms'],
@@ -1018,12 +1047,15 @@ const GENERIC_ROWS = [
   ['goals started (failed, abandoned)', m => m.goals_started + ' (' + m.goals_failed + ', ' + m.goals_abandoned + ')', 'failed'],
   ['signals (interrupts)', m => String(m.signals), 'signals'],
   ['reflexes in control', m => !m.reflexes.length ? 'none' : m.reflexes.map(x => x.name + ' ' + x.seconds.toFixed(1) + ' s').join(', '), 'reflexes'],
+  ['escapes', m => m.escapes + ' (' + m.seconds_escaping.toFixed(1) + ' s escaping)', 'escapes'],
   ['estimated path', m => metres(m.estimated_mm)],
+  ['speed while running', m => m.speed_running == null ? '—' : m.speed_running.toFixed(2) + ' m/s'],
   ['true path (sim)', m => metres(m.true_mm)],
   ['estimate off the truth, max / end (sim)', m => m.pos_error_max == null ? '—' : metres(m.pos_error_max) + ' / ' + metres(m.pos_error_end), 'pos_error'],
   ['bumps (sim)', m => f1(m.bumps), 'bumps'],
   ['volts at start', m => m.volts_start == null ? '—' : m.volts_start.toFixed(2) + ' V'],
   ['volts first / min / last', m => m.volts_min == null ? '—' : m.volts_first.toFixed(1) + ' / ' + m.volts_min.toFixed(1) + ' / ' + m.volts_last.toFixed(1)],
+  ['marks', m => String(m.marks)],
   ['verdict (notes)', m => m.note_verdict || '—'],
   ['interventions (notes)', m => f1(m.interventions)],
   ['completed (notes)', m => m.completed == null ? '—' : m.completed ? 'yes' : 'no'],

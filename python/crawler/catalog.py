@@ -1,7 +1,9 @@
 """Crawler's missions, as the URC sees them (MISSION-CATEGORIES, MISSION-LIST).
 
 Every file in missions/ (and in ~/crawler-missions, if it exists) is one mission: course files
-(robomagellan, waypoints) under Courses, out-and-back under Normal, drive tests under Tests.
+(robomagellan, waypoints) under Courses, out-and-back under Normal, drive tests under Tests. A
+mission with "sim_only": true (a test written for a sim world) is only offered in the sim, under
+Sim tests: on the robot it isn't listed at all.
 """
 
 import glob
@@ -20,6 +22,7 @@ CATEGORIES = [
     ('Normal', '#FFB74D', 'Out and back: drive to a place and come home.', ('out-and-back',)),
     ('Tests', '#26A69A', 'Drive tests, for checking speed control, steering and the encoder.', ('drive',)),
 ]
+SIM_CATEGORY = ('Sim tests', '#90A4AE', 'Tests written for a sim world: not offered on the robot.')
 
 DESCRIPTIONS = {
     'robomagellan': '{n} cones ({bonus} bonus). Finishes first, takes bonuses while the time allows.',
@@ -53,15 +56,14 @@ def describe(d):
         dest=(d.get('destination') or {}).get('name', 'the destination'), dist=d.get('distance', 5))
 
 
-def make_catalog(dirs=MISSION_DIRS):
+def make_catalog(dirs=MISSION_DIRS, sim=False):
+    """The missions on offer. `sim`: the simulator, which also offers the sim-only ones."""
     defs = load_definitions(dirs)
-    categories = []
-    for name, accent, desc, types in CATEGORIES:
-        missions = []
-        for d in defs:
-            if d['type'] in types:
-                missions.append({'name': d['name'], 'desc': describe(d), 'screen': 'telemetry',
-                                 'make': (lambda d=d: mission_from_dict(d)), 'definition': d})
-        if missions:
-            categories.append({'name': name, 'accent': accent.lstrip('#'), 'desc': desc, 'missions': missions})
-    return Catalog(categories)
+    entry = lambda d: {'name': d['name'], 'desc': describe(d), 'screen': 'telemetry',
+                       'make': (lambda d=d: mission_from_dict(d)), 'definition': d}
+    groups = [(name, accent, desc, [d for d in defs if d['type'] in types and not d.get('sim_only')])
+              for name, accent, desc, types in CATEGORIES]
+    if sim:
+        groups.append(SIM_CATEGORY + ([d for d in defs if d.get('sim_only')],))
+    return Catalog([{'name': name, 'accent': accent.lstrip('#'), 'desc': desc, 'missions': [entry(d) for d in ds]}
+                    for name, accent, desc, ds in groups if ds])

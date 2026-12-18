@@ -31,11 +31,13 @@ For example, from the repository's root:
 - **Find** (top bar) jumps to the next event containing the text; Shift+Enter goes back. For
   example, `Failed` or `Signal`.
 - **Run summary** (Summary button, Esc, or nothing selected): the run's figures. For any robot:
-  running and paused time, the result, the cycle timing, errors, goals started, failed and
-  abandoned, signals (interrupts), time each reflex was in control, the estimated path, and for a
-  simulated run the true path, how far the estimate was from the truth (worst and at the end) and
-  bumps. Blue values jump to the first instance. Each figure is checked (✓ ⚠ ✗), and the worst is
-  the run's verdict, in the summary bar and the run menu. Roz's runs get Roz's own figures and
+  running and paused time, the result, the mission's objectives touched and when, the score, the
+  cycle timing, errors, goals started, failed and abandoned, signals (interrupts), time each reflex
+  was in control, escapes, the estimated path and speed, marks, and for a simulated run the true
+  path, how far the estimate was from the truth (worst and at the end) and bumps. Blue values jump
+  to the first instance. Each figure is checked (✓ ⚠ ✗), and the worst is the run's verdict, in
+  the summary bar and the run menu. `python3 -m autonomy.analyse` gives the same figures from the
+  command line (change both together). Roz's runs get Roz's own figures and
   verdict instead (they match `Roz/python/roz/analyse.py`).
 - **Notes** (in the run summary): the quick verdict (good, meh, bad), completed, a count of
   interventions, and what should have happened, the setup and what did happen (on a phone, the

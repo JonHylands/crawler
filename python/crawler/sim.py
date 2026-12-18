@@ -195,6 +195,7 @@ class CrawlerPhysics:
         self.wheel_distance = 0.0
         self.stalled = False
         self.bumps = 0
+        self.cone_contacts = 0      # gentle presses on a cone: touches, not bumps
         self.knocks = 0
         self.stuck_in_rough = False
         self.touch_events = []
@@ -233,16 +234,21 @@ class CrawlerPhysics:
         probe = offset(nx, ny, new_heading, BODY_CENTRE_AHEAD if self.speed > 0 else -REAR_BEHIND)
         clearance, cone = self.course.clearance(*probe)
         if clearance < BODY_RADIUS:
-            # A cone touched gently by the bumper counts; pushed hard, it's knocked over.
+            # A cone touched gently by the bumper counts; pushed hard, it's knocked over. Pressing
+            # on a cone gently is what touching it means, so it isn't a bump: anything else is.
             if cone is not None and self.speed > 0:
                 if self.speed > 0.3:
                     cone['knocked'] = True
                     self.knocks += 1
                     self.touch_events.append((self.t, cone['name'], 'knocked'))
-                elif not cone['touched']:
-                    cone['touched'] = True
-                    self.touch_events.append((self.t, cone['name'], 'touched'))
-            self.bumps += 1
+                    self.bumps += 1
+                else:
+                    self.cone_contacts += 1
+                    if not cone['touched']:
+                        cone['touched'] = True
+                        self.touch_events.append((self.t, cone['name'], 'touched'))
+            else:
+                self.bumps += 1
             self.stall()
             return
         self.stalled = False

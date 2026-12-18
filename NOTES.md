@@ -23,11 +23,13 @@ stays on its own controller for now and gets all of this when it moves to the sh
   **Robot's runs** lists them; **Mark** (while live) drops a mark, logged on the controller's thread.
 - `python3 -m autonomy.runinfo list ... --markdown` for an experiment file's table, and
   `experiments/` with a README and a template.
+- The metrics script, `python3 -m autonomy.analyse` (any robot on the shared controller): the
+  viewer's figures exactly (checked row by row against the viewer), plus the mission's
+  objectives and score, escapes, speed and marks, which the viewer now shows too.
 
 **Still to build:** the trigger on the small URC (below), with the mode logged in the header and
 trigger releases as events; the Mark button on the phone URC page; setting Crawler's clock from GPS (`clock: gps`); video
-(matching clips to runs, the clapperboard QR code, playing a clip beside the run in the viewer);
-a metrics script for Crawler's baselines, like Roz's `roz.analyse`.
+(matching clips to runs, the clapperboard QR code, playing a clip beside the run in the viewer).
 
 **What each run represents: three layers, each holding what it can best know.** Nothing is
 required: a run with no notes still says what it was for.
@@ -58,8 +60,8 @@ required: a run with no notes still says what it was for.
    - a table of the runs made: log file name, what it did, outcome;
    - the conclusion.
 
-   A baseline is an experiment marked as one, with its metrics table pasted in (a metrics script
-   for Crawler, like Roz's `roz.analyse --markdown`). Later experiments name the baseline they compare against. Experiment
+   A baseline is an experiment marked as one, with its metrics table pasted in
+   (`python3 -m autonomy.analyse ... --markdown`). Later experiments name the baseline they compare against. Experiment
    files point to logs by name: logs stay out of git, and travel by Dropbox or the receiver.
 
 **During a run: marks.** A mark button on the phone URC page drops a timestamped "look here"
@@ -98,9 +100,13 @@ ESP32-S3 bridge, for the trigger only:
   everything else live there. Touch mode: pause on touch-down anywhere on the run screen's large
   area, at once, however long the press; Mark in a corner. The board doesn't hear the phone itself:
   the Pi passes the mission state on (`urc_event`), and the board's 250 ms watchdog on the Pi's
-  commands stops the robot if the Pi hangs. **To check before field use:** that the Pi pauses
-  when the phone's page goes quiet (out of range, screen locked, browser in the background); the
-  board's own 6 s link timeout only covers the handheld.
+  commands stops the robot if the Pi hangs. When the phone goes quiet (out of range, the page
+  closed), the controller pauses the run after `Controller.LINK_S` (6 s) without a HELLO, and it
+  stays paused until the URC says go again (built 2026-12-18; the web URC now says HELLO to
+  Crawler, `urc-large/web/js/screens/robots.js`). **Still open:** Chrome keeps a page's timers
+  running (slowed) for a while when it's in the background or the screen locks, so the HELLOs may
+  carry on; the page could pause the run itself when it's hidden. And after a link pause the page
+  still shows RUNNING: it doesn't hear that the robot paused.
 - **With a failsafe trigger (competitions): the small original URC** (MicroPython, `../urc/code`,
   the 1.28" one with the trigger), over ESP-NOW to Crawler's ESP32-S3. It already drives Crawler
   end to end in the sim (`tests/test_old_urc.py`). It becomes much simpler in software: Crawler
@@ -213,10 +219,9 @@ voice notes on the URC page are near-term work, not benched; the rest of this wa
   mounted. Jon is modelling adapters in OnShape (where all the parts' CAD lives). Until then,
   everything is tested in the sim; nothing has run on the real STM32 board.
 
-- **Park course seeds 3 and 4 bump about 90 ticks** (pressed against something), in the sim.
-  Older than the far-avoid memory change; not looked into yet.
-- **"Wall run" is listed under Courses on the URC.** It's a sim test (`worlds/wall.json`); on the
-  robot it would drive 4.5 m east and 12 m north, then home. Could move somewhere sim-only.
+- **A timed-out goal isn't counted as failed** (the viewer and `autonomy.analyse` count only
+  "Failed"). The Wall run's leg to A runs out of its 58 s budget just short, and a retry gets
+  there 2 s later: the budget may be a little tight. It shows as ✗ in "objectives at".
 - **Config values marked GUESS** in `python/crawler/config.py` need measuring on the robot: the
   dimensions and turning radius, the camera's position, the encoder's counts per metre (the "Drive
   5 m" mission is for this), the encoder, IMU yaw and steering signs, and the GPS port. The rear

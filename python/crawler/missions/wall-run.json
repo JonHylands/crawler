@@ -8,5 +8,6 @@
     {"name": "A", "x": 4.5, "y": 12.0},
     {"name": "Home", "x": 0.0, "y": 0.0}
   ],
-  "sim_world": "wall"
+  "sim_world": "wall",
+  "sim_only": true
 }

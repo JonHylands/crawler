@@ -12,7 +12,7 @@ from crawler.catalog import make_catalog
 
 
 def run(mission, world, cat, seconds=900, seed=1, log_dir=None, on_tick=None, **urc):
-    catalog = make_catalog()
+    catalog = make_catalog(sim=True)
     return simulation.run_sim(lambda p, clock: Controller(p, catalog, clock=clock, log_dir=log_dir, check_packets=True),
                               world=world, mission=mission, seed=seed, seconds=seconds,
                               urc_options=dict(urc, cat=cat), on_tick=on_tick)
@@ -43,7 +43,7 @@ def test_other_missions(mission, world, cat):
 def test_round_the_end_of_a_long_wall(seed):
     # The far-avoid reflex remembers the wall until it has driven past it: a slow turn round the
     # end of it must not swing the nose into the wall it can no longer see.
-    sim, controller = run('Wall run', 'wall', 'Courses', seconds=300, seed=seed)
+    sim, controller = run('Wall run', 'wall', 'Sim tests', seconds=300, seed=seed)
     assert controller.finished_result is not None and controller.finished_result.ok, controller.finished_result
     assert sim.physics.bumps == 0
 
@@ -121,3 +121,57 @@ def test_web_urc_drives_a_mission():
     assert types[:3] == ['control', 'categories', 'missions']      # every packet got through, not just the first
     assert controller.finished_result is not None and controller.finished_result.ok
     assert all(p.get('to') == 'web-test' for p in web.sent if 'type' not in p)
+
+
+def test_a_quiet_web_urc_pauses_the_mission():
+    """A phone that says HELLO, then goes quiet (out of range, screen locked): the board never
+    hears a web URC, so the controller pauses, and stays paused until the URC says go again."""
+    web = FakeWeb()
+    script = [(0.2, {'type': 'HELLO', 'name': 'phone'}),
+              (0.6, {'type': 'MISSION-STARTED', 'mission_name': 'Park course', 'cat': 'Courses'}),
+              (1.0, {'type': 'MISSION-STATUS', 'paused': False})]
+    script += [(t, {'type': 'HELLO', 'name': 'phone'}) for t in range(2, 16, 2)]   # quiet after 14 s
+    script += [(26.0, {'type': 'HELLO', 'name': 'phone'}),                    # back, but not saying go
+               (30.0, {'type': 'MISSION-STATUS', 'paused': False})]
+    script.sort(key=lambda item: item[0])
+    seen = []
+
+    def on_tick(sim, controller):
+        while script and sim.clock() >= script[0][0]:
+            web.on_packet(dict(script.pop(0)[1], urc='web-phone'))
+        seen.append((sim.clock(), abs(sim.physics.speed), controller.paused, controller.mission_time))
+
+    catalog = make_catalog()
+    sim, controller = simulation.run_sim(lambda p, clock: Controller(p, catalog, clock=clock),
+                                         world='park', mission='Park course', seconds=40, web=web,
+                                         on_tick=on_tick)
+    assert max(v for t, v, _, _ in seen if 5 < t < 14) > 0.3
+    assert not any(p for t, _, p, _ in seen if 1.5 < t < 20.0)    # the last HELLO was at 14 s
+    stopped = [(v, mt) for t, v, p, mt in seen if 21.5 < t < 30.0]
+    assert max(v for v, _ in stopped) < 0.02                      # stopped, and still stopped when it's back
+    assert max(mt for _, mt in stopped) - min(mt for _, mt in stopped) < 0.1
+    assert max(v for t, v, _, _ in seen if t > 33) > 0.2          # go again: it carries on
+
+
+def test_a_web_urc_without_hello_gets_no_link_check():
+    """An old web URC that never says HELLO isn't paused for being quiet (it couldn't run at all)."""
+    web = FakeWeb()
+    script = [(0.6, {'type': 'MISSION-STARTED', 'mission_name': 'Park course', 'cat': 'Courses'}),
+              (1.0, {'type': 'MISSION-STATUS', 'paused': False})]
+
+    def on_tick(sim, controller):
+        while script and sim.clock() >= script[0][0]:
+            web.on_packet(dict(script.pop(0)[1], urc='web-old'))
+
+    catalog = make_catalog()
+    sim, controller = simulation.run_sim(lambda p, clock: Controller(p, catalog, clock=clock),
+                                         world='park', mission='Park course', seconds=20, web=web,
+                                         on_tick=on_tick)
+    assert controller.paused is False
+
+
+def test_sim_only_missions_are_not_offered_on_the_robot():
+    robot = {c['name']: [m['name'] for m in c['missions']] for c in make_catalog().categories}
+    sim = {c['name']: [m['name'] for m in c['missions']] for c in make_catalog(sim=True).categories}
+    assert not any('Wall run' in names for names in robot.values()) and 'Sim tests' not in robot
+    assert sim['Sim tests'] == ['Wall run'] and 'Wall run' not in sim['Courses']

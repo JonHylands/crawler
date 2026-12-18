@@ -68,7 +68,7 @@ so on) are Roz's.
 | `det` | Detections: `[kind, bearing, mm, confidence]`. |
 | `gps` | A new GPS fix this cycle: `{t, lat, lon, sats, quality, hdop, speed, course}`. |
 | `volts` | Battery volts, when read. |
-| `true`, `bump` | Simulated runs only: the true pose `[x, y, heading]` (mm, degrees), and `true` if the body hit something since the last cycle. |
+| `true`, `bump` | Simulated runs only: the true pose `[x, y, heading]` (mm, degrees), and `true` if the body hit something since the last cycle (pressing gently on a cone, which is how a cone is touched, isn't a hit; knocking one over is). |
 | `out` | The brain's record (the goal stack, intents, events): what replay compares. |
 
 The brain is given the sensors exactly as they are logged (rounded), so a replay gives it the same

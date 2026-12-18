@@ -2,6 +2,103 @@
 
 Decisions and ideas that aren't in the code yet. Newest first within each section.
 
+## Designed, not built
+
+### Run tracking, video and the URC trigger (designed 2026-12-18)
+
+Agreed in discussion with Jon. It's for many on-robot runs and baselines, on Roz and Crawler alike,
+so it belongs in the shared tools (`python/autonomy`, `viewer/`). Roz stays on its own controller
+for now; it can use this through its own logger once that's ported.
+
+**What each run represents: three layers, each holding what it can best know.** Nothing is
+required: a run with no notes still says what it was for.
+
+1. **The log header, stamped automatically by the robot.** Facts nobody should have to remember:
+   - the code version (git commit, and whether there were uncommitted changes);
+   - config values that differ from the defaults;
+   - sim or real (world and seed in the sim);
+   - battery voltage at the start;
+   - where the clock came from (network, GPS, or neither; see Video);
+   - the URC's mode for the run (touch or hold-to-run);
+   - the **current experiment** and a one-line purpose. These are set once before a session and
+     carry over to each run until changed: a command-line flag first, a URC choice later perhaps.
+2. **Per-run notes, straight after the run, all optional.** Roz's existing `<run>.notes.json`
+   beside the log (format in Roz's `python/roz/analyse.py`), extended:
+   - `expect`: what should happen;
+   - `setup`: floor or ground, wall or battery power, anything rewired;
+   - a quick verdict: good, meh or bad, three buttons;
+   - a dictated voice note (the phone transcribes it).
+
+   Entered on the tablet in the live viewer, which the robot serves; the robot saves the notes
+   beside the log, so they travel together. Typing on the floor won't happen, so taps and voice only.
+3. **One experiment file per question, as Markdown in git** (in the robot's own repo, e.g.
+   `experiments/2026-12-20-blocked-walk.md`). Written at a desk:
+   - the question, the hypothesis, and what changed since the last baseline;
+   - the planned runs;
+   - a table of the runs made: log file name, what it did, outcome;
+   - the conclusion.
+
+   A baseline is an experiment marked as one, with its metrics table pasted in (Roz:
+   `roz.analyse --markdown`). Later experiments name the baseline they compare against. Experiment
+   files point to logs by name: logs stay out of git, and travel by Dropbox or the receiver.
+
+**During a run: marks.** A mark button on the URC's run screen drops a timestamped "look here"
+event into the log; the viewer lists the marks and jumps to them. In hold-to-run, a trigger release
+is logged as its own event, so the viewer shows which pauses were the operator letting go.
+
+**Video.**
+- **Storage:** a dedicated videos folder in Dropbox (about 1.7 TB free), set to online-only on
+  machines with small disks. Not in git. GoPro clips come with low-resolution copies (`.LRV`):
+  those could stay synced everywhere for the viewer, and the full files online-only.
+- **Cameras:** a GoPro on Crawler's rollbar, above the OAK-D Lite, for the robot's view; sometimes a
+  phone from outside, for what the GoPro can't see (bumper contact, wheels).
+- **Matching clips to runs, done by a tool after the session,** which writes the links (clip and
+  offset) into the run notes. A clip can cover several runs, and a run can have several clips.
+  - GoPro: its files carry its gyro and accelerometer, and GPS time on models with GPS. Matching
+    the GoPro's rotation against Crawler's logged IMU heading gives the offset to a frame, however
+    wrong either clock is.
+  - Phone: clip creation time and duration against the run's start, to about a second.
+  - Exact sync without sensor data: a "clapperboard". At mission start the URC shows a QR code with
+    the run ID and the robot's clock; hold it to the camera. The tool finds it in the clip's first
+    seconds. GoPro Labs firmware can also set the camera's clock from a QR code.
+- **Clocks:** the Pi has no battery-backed clock, and outdoors (with the Pi as the access point)
+  no network time. Crawler should set its clock from GPS before a run, and log where its time came
+  from.
+- **In the viewer:** drop a clip in beside its run and they play together. Clicking a cycle seeks
+  the video; playing the video moves the timeline.
+- **Later:** draw ConeSlayer's detections over the GoPro frames (the views nearly match, after
+  measuring the GoPro's position once; its Linear mode removes most of the fisheye). That's the
+  first experiment for the benched cone servoing below. Crawler could also start and stop the GoPro
+  over Bluetooth at mission start and end.
+
+**The URC trigger (urc-large work; see its `docs/next-steps.md`).** A single hold button on a cable
+plugged into the URC that's in control, with a second line that tells the URC it's plugged in. Both
+are active low with pull-ups, as on the old MicroPython URC (`../urc/code/rover_window.py`), which
+already does hold-to-run (`MissionRun` in `robot_session.py`): port its logic. Two of its rules to
+keep:
+- the trigger must be released once after the mission opens before it can start the robot;
+- paused is repeated every second, running never, so after a lost link the robot stays stopped
+  until the trigger is pressed again.
+- **The plug sets the mode:** trigger plugged in means hold-to-run, for competitions; no trigger
+  means touch mode, tap to pause, as today, for casual testing. Press-to-stop is not planned.
+- **The mode is fixed when a run starts.** Unplugging mid-run counts as a release: the robot
+  pauses, and the URC does not drop into touch mode. Plug it back in and hold, or end the run.
+- **Any fault reads as "not held":** with both lines active low, a cut button wire reads released
+  and a cut detect wire reads unplugged; both pause.
+- **Starting in hold-to-run:** the mission starts paused, as now, and holding the trigger sets it
+  going. The URC never sends go without the button held.
+- **Losing the URC:** in hold-to-run, the URC sends HELLO more often, and the robot's link timeout
+  drops from 6 s to about 1 s for the run.
+- **Touch mode:** pause on touch-down anywhere on the run screen's large area, at once, however
+  long the press (a panicked press is often held). The mark button is separate, in a corner, so a
+  long press never has to mean anything but pause.
+- **Still to check:** whether Crawler's STM32 acts on a pause straight from the bridge
+  (`URC_STATE`), rather than waiting for the Pi to pass it on. It should, so a stuck Pi can't delay
+  a stop.
+- A second URC can't stop the robot today: only the controlling URC's packets reach the robot
+  (`autonomy/control.py`). The trigger is on the controlling URC, so that's fine. "Any known URC
+  may pause; only the controller may start" would still be a good rule to add one day.
+
 ## Benched
 
 ### Visual servoing on cones (benched 2026-12-18, until real cones)

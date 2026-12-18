@@ -7,7 +7,7 @@ on simulated devices, so the modes, the command watchdog and the URC mailbox are
 
     world       a course: cones, trees and posts, hedges (walls), rough patches that stall the
                 wheels, decoys the cone detector may mistake for cones, and GPS error
-    physics     a bicycle model with the Capra's wheelbase and steering lock, a lagging ESC,
+    physics     a bicycle model with Crawler's wheelbase and steering lock, a lagging ESC,
                 wheels that stall against obstacles and in rough ground
     devices     encoder, BNO085 (in its own yaw frame), VL6180X bumper, three rear VL53L1X,
                 RC receiver (no transmitter), steering servo and ESC: the firmware's interfaces
@@ -38,7 +38,7 @@ from .config import CONFIG, PROFILE
 from .firmware import Firmware, SimClock
 from .bioloid import BioloidMaster
 from .stm32 import STM32Board
-from .platform import CrawlerPlatform
+from .platform import CrawlerPlatform, WHEELBASE_MM, MAX_STEER_DEG
 
 WORLD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'worlds')
 URC_MAC = '28:84:85:87:ba:74'
@@ -68,7 +68,7 @@ BODY_RADIUS = 0.22                  # Crawler, for hitting things: a circle roun
 BODY_CENTRE_AHEAD = 0.12            # ...this far ahead of the rear axle (the pose's point)
 BUMPER_AHEAD = 0.34                 # the VL6180X, from the rear axle: the front of the body circle
 REAR_BEHIND = 0.15                  # the rear VL53L1X, behind the rear axle
-WHEELBASE = 0.313                   # Axial Capra
+WHEELBASE = WHEELBASE_MM / 1000.0   # the robot's (platform.py)
 
 
 def _ray_circle(px, py, dx, dy, cx, cy, r):
@@ -180,7 +180,7 @@ class Course:
 class CrawlerPhysics:
     """Bicycle model: (x, y) is the rear axle's centre, heading true compass degrees."""
 
-    MAX_STEER = 27.0                # degrees of lock at full steering
+    MAX_STEER = float(MAX_STEER_DEG)  # degrees of lock at full steering (platform.py)
     STEER_RATE = 300.0              # degrees per second
     ESC_LAG = 0.3                   # s
     FULL_SPEED = 1.6                # m/s at full throttle

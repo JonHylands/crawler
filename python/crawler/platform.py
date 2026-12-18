@@ -21,8 +21,8 @@ from .motion import AckermannModel
 from .stm32 import encoder_delta
 
 # The car from above, for the run viewer's map (mm): the pose's point is the rear axle.
-WHEELBASE_MM = 313                  # Axial Capra
-MAX_STEER_DEG = 27                  # the wheels' lock at full steering (a guess, as the sim's)
+WHEELBASE_MM = 324                  # Meus Racing links on the Capra (stock: 313)
+MAX_STEER_DEG = 50                  # the Capra knuckles' lock, about 50 degrees; the servo reaches it
 
 WEB_STATES = {'MISSION-STARTED': ct.URC_STATE_PAUSED, 'MISSION-ENDED': ct.URC_STATE_IDLE,
               'SHUTDOWN': ct.URC_STATE_IDLE}

@@ -13,7 +13,7 @@ PROFILE = RobotProfile(
     length=0.55,              # GUESS: bumper to bumper, m
     width=0.28,               # GUESS
     front_offset=0.34,        # GUESS: the pose is the rear axle's centre; the bumper is this far ahead
-    turn_radius=0.65,         # GUESS: Capra wheelbase 0.313 m at about 27 degrees of lock
+    turn_radius=0.30,         # GUESS: wheelbase 0.324 m at about 50 degrees of lock is 0.27 m
     cruise_speed=0.9,         # slow but sure-footed gearing
     search_speed=0.5,
     approach_speed=0.35,
@@ -34,7 +34,10 @@ PROFILE = RobotProfile(
 
 @dataclass
 class CrawlerConfig:
-    counts_per_metre: float = 2000.0    # GUESS: encoder counts (x4 quadrature) per metre driven
+    # GUESS: encoder counts (x4 quadrature) per metre driven. The tyres are 4.75" (120.65 mm), about
+    # 0.379 m round, so this is (counts per wheel turn) / 0.379; tyre squash under load makes it a
+    # little more. The "Drive 5 m" mission measures it.
+    counts_per_metre: float = 2000.0
     encoder_sign: int = 1               # GUESS: +1 if forward counts up
     imu_yaw_sign: int = -1              # GUESS: BNO085 RVC yaw grows anticlockwise; compass grows clockwise
     steering_sign: int = 1              # GUESS: +100 steers right

@@ -208,6 +208,11 @@ voice notes on the URC page are near-term work, not benched; the rest of this wa
 
 ## Open questions
 
+- **The robot isn't drivable yet (2026-12-18).** Crawler is in RC rock crawler form. The robot's
+  parts are all printed, but the chassis rails were changed this year and no longer fit how they
+  mounted. Jon is modelling adapters in OnShape (where all the parts' CAD lives). Until then,
+  everything is tested in the sim; nothing has run on the real STM32 board.
+
 - **Park course seeds 3 and 4 bump about 90 ticks** (pressed against something), in the sim.
   Older than the far-avoid memory change; not looked into yet.
 - **"Wall run" is listed under Courses on the URC.** It's a sim test (`worlds/wall.json`); on the

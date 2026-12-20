@@ -85,7 +85,7 @@ is logged as its own event, so the viewer shows which pauses were the operator l
     seconds. GoPro Labs firmware can also set the camera's clock from a QR code.
 - **Clocks:** the Pi has no battery-backed clock, and outdoors (with the Pi as the access point)
   no network time. Crawler should set its clock from GPS before a run, and log where its time came
-  from.
+  from. Without GPS fix, from the phone (see "Away from home" below).
 - **In the viewer:** drop a clip in beside its run and they play together. Clicking a cycle seeks
   the video; playing the video moves the timeline.
 - **Later:** draw ConeSlayer's detections over the GoPro frames (the views nearly match, after
@@ -212,6 +212,31 @@ voice notes on the URC page are near-term work, not benched; the rest of this wa
 **Order:** the robot's MCP server; the split-screen try; Tailscale HTTPS and the phone page
 (announcements, voice notes, talk, approvals); camera and stills.
 
+### Away from home: WiFi and the clock (decided with Jon 2026-12-19 and 12-20)
+
+For both robots, in the shared controller; built here first, and Roz gets it when it moves over.
+The goal is running a robot with only the phone and the robot.
+
+- **WiFi:** at home (or on another network the Pi knows), join it. Away from those, two
+  possibilities, which may suit the two robots differently:
+  - **The robot's own access point.** The phone joins it and opens the web URC at a fixed address
+    (planned `http://192.168.4.1:8080`). Simple and needs nothing else, but no internet: no
+    network time and no desktop. Probably the one for Roz away from home.
+  - **The phone's hotspot,** the robot joining it as one more known network. It gives the robot
+    internet and Tailscale, so the desktop (and Claude) can reach it: the field operations plan
+    above relies on this, so probably the one for Crawler. Its weak spot is finding the robot's
+    address: Tailscale's name, the hotspot's device list, or `<host>.local`, which is unreliable
+    on Android.
+- **The clock, either way:** the Pi has no battery-backed clock. On its own access point it has
+  no network time, and on the hotspot only while the phone has signal. Without it, log and run
+  names get the time the Pi last shut down. So with either network the web URC page sends the
+  phone's time when it connects, and the robot sets its clock from it (`sudo -n date`), only when
+  it isn't already synced from the network (or GPS, on Crawler: see Clocks above), and never
+  during a mission. Log where the time came from (`clock: phone`). Timing inside the robot uses
+  the monotonic clock, so a jump only moves timestamps.
+- **Start at boot:** a systemd service. Roz has one already (`../Roz/python/roz.service`):
+  restarts if it stops, stopped with Ctrl-C so it shuts the bus cleanly.
+
 ## Open questions
 
 - **The robot isn't drivable yet (2026-12-18).** Crawler is in RC rock crawler form. The robot's
@@ -245,4 +270,5 @@ time:
   (on Roz's head); an indoor position estimate behind the platform. Keep Roz's separate logger
   process and desktop receiver: right for a Pi Zero.
 - Decide where the shared code lives (its own repo, or copies checked by a test) before Roz uses it.
+- Roz gets the away-from-home WiFi and the phone clock (above) with the move.
 - It's Roz's work-list task 16a ("Behaviour architecture") done with the shared engine.

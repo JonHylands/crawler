@@ -175,6 +175,9 @@ voice notes on the URC page are near-term work, not benched; the rest of this wa
 - A camera viewfinder, record and still buttons. Each clip's start and stop goes in the run log, so
   clips match runs with no clapperboard. Browser video is lower quality; the GoPro stays the good
   camera. Video goes from the phone to Dropbox, never through the robot (Roz's Pi Zero).
+  (Update 2026-12-20: for Roz at home Jon chose the other way: the web URC's camera pane, in
+  `../urc-large/web/js/camera.js`, sends 720p recordings to the Pi after each run, timed by the
+  robot's clock. See `../urc-large/web/README.md`.)
 - A talk button for a conversation with Claude (below), with its replies spoken and shown, and
   buttons for anything that needs Jon's OK.
 - Pause stays the biggest target on the screen, however much else is on it.
@@ -236,6 +239,35 @@ The goal is running a robot with only the phone and the robot.
   the monotonic clock, so a jump only moves timestamps.
 - **Start at boot:** a systemd service. Roz has one already (`../Roz/python/roz.service`):
   restarts if it stops, stopped with Ctrl-C so it shuts the bus cleanly.
+
+### Stuck detection and escapes from Roz, as shared monitors (discussed with Jon 2026-12-20)
+
+Roz's stuck handling (`../Roz/python/roz/stuck.py`, `scan.py`, about 1000 lines; its work-list
+task 8) has had floor runs and fixes; Crawler's is `StuckMonitor` (no encoder progress for
+`stall_seconds`) and `GetUnstuck` (three escalating levels, recent stuck spot starts higher). Most
+of Roz's code makes up for having no encoders (is the gait stepping, from the IMU's pitch swing;
+range and flow votes over three gait cycles; the flow's learned scale and SQUAL; scanning with the
+head) and doesn't carry over. What does, built once in `autonomy` so Roz uses it when it moves over:
+- **`LoopWatch` and `VeerWatch`:** circling, and veering on and off for a long time without
+  getting anywhere (Roz pinned at a chair leg flipped between veering and straight every half
+  second; a break of up to 1 s no longer restarts the watch). They need only the heading and the
+  commands: shared monitors almost as they are. The cheapest piece.
+- **Stuck from evidence, not from the drive:** Roz's `StuckDetector` votes moving / stuck /
+  nothing from independent sources, and stuck needs a stuck vote and no moving vote. For
+  Crawler the gap is wheel slip: a wheel spinning on a rock or in loose ground shows encoder
+  progress while the robot goes nowhere, likely the commonest stuck for a rock crawler. So: a
+  monitor fed whatever the platform has (encoders, IMU, OAK visual odometry or depth change, ToF
+  closing), Crawler's encoders being one vote among them. The sim needs slip to test it.
+- **Checking each escape move:** Roz's escape notes "blocked after N mm" per move and changes plan;
+  `GetUnstuck` plays its moves blind.
+- **Choosing the way out:** Roz scans with its head and picks the open direction from the ranges.
+  Crawler would pick from the OAK's depth (simpler and better); the choosing logic carries over.
+Lessons from Roz's floor runs worth keeping: a learned scale can be wrong and must not veto
+(Roz's flow scale came out a tenth of the real one); a sensor with bad data (Roz's flow on a black
+rug, SQUAL 11-19) must vote nothing, not "not moving"; thresholds from the sim missed real cases
+(Roz's front in-range limit at a chair leg). Rough size: the two watches and per-move checks, one
+session in the sim; the evidence monitor with slip, one or two; escapes from depth, one. Tuning
+needs real driving (Crawler isn't drivable yet).
 
 ## Open questions
 

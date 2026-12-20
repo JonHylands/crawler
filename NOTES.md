@@ -251,6 +251,14 @@ The goal is running a robot with only the phone and the robot.
   dimensions and turning radius, the camera's position, the encoder's counts per metre (the "Drive
   5 m" mission is for this), the encoder, IMU yaw and steering signs, and the GPS port. The rear
   range sensors are settled: -135, 180 and +135 degrees.
+- **The turning radius can be measured now (2026-12-20)**, in RC form: the axles, links and
+  steering are the ones the robot will use. Wheelbase 324 mm (Meus Racing links), about 50
+  degrees of lock (the servo reaches it), 4.75" tyres; that predicts 0.27 m at the rear axle, and
+  `turn_radius` is 0.30 until measured. To measure: on a grippy floor, mark the middle of the rear
+  axle (chalk or a marker under the diff), drive at least one full circle slowly at full lock,
+  halve the diameter. Do both directions; use the larger if they differ by more than a few cm,
+  else the average. Caster and tyre scrub may add a little. Also worth writing down: the outside
+  front tyre's circle, the widest it sweeps.
 - **Roz's viewer** could be replaced by the shared one in `viewer/` (ask before touching Roz).
 
 ## Later: moving Roz to the shared controller

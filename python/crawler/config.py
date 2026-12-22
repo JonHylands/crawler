@@ -91,7 +91,8 @@ class CrawlerConfig:
     # clean at 921600 baud both ways and garbles 1 Mbaud, so that's the link's speed.
     bus_port: str = '/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0'
     gps_port: str = '/dev/ttyUSB1'      # GUESS: the Adafruit Ultimate GPS
-    gps_baud: int = 9600
+    gps_baud: int = 57600               # it starts at 9600; gps.py sets this and the rate
+    gps_hz: int = 10                    # the most it can do
 
 
 CONFIG = CrawlerConfig()

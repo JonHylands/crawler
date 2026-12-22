@@ -8,6 +8,7 @@ arrived, so the estimator sees each one exactly once.
 import threading
 import time
 
+from autonomy.log import log
 from autonomy.world import GPSFix
 
 KNOTS = 0.514444
@@ -69,29 +70,117 @@ class NMEAParser:
         return None
 
 
-class GPSReader:
+def command(body):
+    """A PMTK command, ready to send."""
+    value = 0
+    for ch in body:
+        value ^= ord(ch)
+    return '${}*{:02X}\r\n'.format(body, value).encode('ascii')
 
-    def __init__(self, port_name, baud=9600, clock=time.monotonic):
-        import serial
-        self.port = serial.Serial(port_name, baud, timeout=0.5)
+
+class GPSReader:
+    """Sets the GPS up (`baud`, `hz` fixes a second, GGA and RMC only) and reads it.
+
+    The GPS forgets its settings without power, and starts at 9600 baud and 1 Hz. It may also
+    still be set up from the last run. So: ask for the fast speed at 9600, listen at the fast one,
+    and if it goes quiet (it reset, or the command was lost) try again. If it can't hear us (its
+    RX isn't wired), stay at 9600 and take the 1 Hz fixes."""
+
+    START_BAUD = 9600
+    QUIET_S = 1.5             # no good sentence for this long: it's at the other speed, or off
+    ACK_S = 1.0               # it answers a command within this
+    TRIES = 3
+
+    def __init__(self, port_name, baud=57600, hz=10, clock=time.monotonic, port=None, sleep=time.sleep):
+        if port is None:
+            import serial
+            port = serial.Serial(port_name, self.START_BAUD, timeout=0.1)
+        self.port = port
+        self.baud = baud
+        self.hz = hz
         self.clock = clock
+        self.sleep = sleep
         self.parser = NMEAParser()
+        self.buffer = b''
+        self.tries = 0            # times it was there and didn't take a command, since it last did
+        self.heard = False        # a good sentence since the speed was last changed
+        self.ready = False        # the GPS has confirmed its rate
+        self.gave_up = False
+        self.last_good = self.asked_at = clock()
         self.latest = None
         self.taken = None
         self.lock = threading.Lock()
         self.done = threading.Event()
         self.thread = threading.Thread(target=self._run, name='gps', daemon=True)
+
+    def start(self):
         self.thread.start()
+        return self
 
     def _run(self):
+        self.set_up()
         while not self.done.is_set():
-            line = self.port.readline()
-            if not line:
-                continue
-            fix = self.parser.feed(line.decode('ascii', errors='replace'), self.clock())
-            if fix is not None:
-                with self.lock:
-                    self.latest = fix
+            self.step()
+
+    def set_speed(self, baud):
+        self.port.baudrate = baud
+        self.port.reset_input_buffer()
+        self.buffer = b''
+        self.heard = False
+        self.last_good = self.clock()
+
+    def set_up(self):
+        self.ready = False
+        self.set_speed(self.START_BAUD)
+        self.port.write(command('PMTK251,{}'.format(self.baud)))
+        self.port.flush()
+        self.sleep(0.2)           # sent, and the GPS has changed over
+        self.set_speed(self.baud)
+        self.ask_rate()
+
+    def ask_rate(self):
+        ms = int(round(1000.0 / self.hz))
+        self.port.write(command('PMTK314,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'))    # RMC and GGA
+        self.port.write(command('PMTK220,{}'.format(ms)))                            # send this often...
+        self.port.write(command('PMTK300,{},0,0,0,0'.format(ms)))                    # ...and work it out as often
+        self.asked_at = self.clock()
+
+    def step(self):
+        """Read what has arrived, and see to the set-up."""
+        self.buffer += self.port.read(max(1, self.port.in_waiting))
+        *lines, self.buffer = self.buffer.split(b'\n')
+        self.buffer = self.buffer[-200:]
+        for line in lines:
+            self.line(line.decode('ascii', errors='replace').strip())
+        now, fast = self.clock(), self.port.baudrate == self.baud
+        if now - self.last_good > self.QUIET_S:
+            if fast and not self.heard:
+                self.set_speed(self.START_BAUD)       # setting up didn't work: is it there at all?
+            else:
+                self.set_up()
+        elif not fast and self.heard and self.tries < self.TRIES:
+            self.tries += 1
+            self.set_up()
+        elif not self.ready and self.heard and not self.gave_up and now - self.asked_at > self.ACK_S:
+            if fast and self.tries < self.TRIES:
+                self.tries += 1
+                self.ask_rate()
+            else:
+                self.gave_up = True
+                log('GPS', "it doesn't answer commands (is its RX wired?): taking its fixes as they come")
+
+    def line(self, line):
+        if not line.startswith('$') or not _checksum_ok(line):
+            return
+        self.last_good = self.clock()
+        self.heard = True
+        if line.startswith('$PMTK001,220,3') and not self.ready:
+            self.ready, self.gave_up, self.tries = True, False, 0
+            log('GPS', 'set to {} Hz at {} baud'.format(self.hz, self.baud))
+        fix = self.parser.feed(line, self.clock())
+        if fix is not None:
+            with self.lock:
+                self.latest = fix
 
     def poll(self):
         with self.lock:

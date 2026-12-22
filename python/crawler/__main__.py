@@ -112,7 +112,7 @@ def run_robot(args, catalog):
     gps = None
     try:
         from crawler.gps import GPSReader
-        gps = GPSReader(args.gps_port or CONFIG.gps_port, CONFIG.gps_baud)
+        gps = GPSReader(args.gps_port or CONFIG.gps_port, CONFIG.gps_baud, CONFIG.gps_hz).start()
     except Exception as ex:
         log('No GPS: {}'.format(ex), 'Crawler')
     perception = None

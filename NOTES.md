@@ -39,10 +39,29 @@ the IMU; the front VL6180X.
 - GPS (Adafruit Ultimate) on the Pi, through its own USB adapter (decided with Jon: nothing wired to
   the Pi's 40-pin header). Not another CP2102: both of ours have serial number 0001, and Crawler
   finds the STM32's by that name. An FTDI (its own serial number) or a CH340 (another name), with
-  3.3 V signals. The cable (Molex SPOX): 5V to VIN, GND to GND, RX to the GPS's TX; TX to its RX is
-  optional, as Crawler only listens. It carries power and the STM32's doesn't, so label both. Then
-  set `gps_port` to its `/dev/serial/by-id` name (`/dev/ttyUSB1` and 9600 baud are guesses).
-- One of our two CP2102 adapters has a dead TX (it still receives): marked bad, for bench use only.
+  3.3 V signals. The cable (Molex SPOX): 5V or 3.3V to VIN, GND to GND, RX to the GPS's TX, TX to
+  its RX (needed: `crawler/gps.py` sets it to 10 Hz at 57600 baud; without it, 1 Hz). It carries
+  power and the STM32's doesn't, so label both. Connect the GPS before plugging in the USB: doing it
+  live locked the adapter up. Then set `gps_port` to its `/dev/serial/by-id` name (a guess now).
+- GPS at 10 Hz (tried on the bench 2026-12-21, firmware AXN_2.31): the estimator counts fixes by
+  time, so 10 Hz isn't trusted more than 5 Hz. In the sim over 20 seeds it's as accurate as 5 Hz,
+  not better. Outside at a slow walk, 99% of fixes had a new speed or course: it does work out ten a
+  second. Speed and course are finer than position, which comes in steps of 13 to 19 cm.
+- **Open: is 10 Hz too smoothed at low speed?** (2026-12-21, 6 or 7 satellites). Jon walked 7.5 m out
+  in about 25 s (0.3 m/s) and 4 m back (distances from Google Earth). The GPS had the speed out about
+  right (0.36 m/s) but went 11 m, slowed to a stop and never showed the way back: about 8 m out at the
+  end. Its setting for ignoring slow movement is off (PMTK447: 0.00). Too short a walk to blame the
+  rate: compare 1, 5 and 10 Hz over the same measured 30 m out and back at Crawler's speed (0.9 m/s).
+- GPS drift: outside with 6 or 7 satellites, just after its first good fix, the position slid 12 m in
+  a minute while (we think) it lay still; a few minutes later it moved 0.2 m in 20 s. The simulated
+  GPS typically wanders under a metre a minute. Next: 15 minutes untouched under open sky. If it's only the
+  start, wait for it to settle before a run; if not, make the sim match and retune the estimator.
+- Calibrating at a park, once the robot runs (Jon's idea: the phone as the marker, instead of a long
+  tape). The phone's own GPS is only good to a few metres, so it suits checking Crawler's GPS over
+  long distances, not calibrating the encoder. For that: the painted lines of a sports field (check
+  their length on Google Earth), or the phone showing a printed-style tag (AprilTag) that the OAK-D
+  measures its distance to. Not designed yet.
+- One of our two CP2102 adapters has a dead TX (it still receives): marked bad. No good for the GPS, which needs commands.
 - Touch real cones: calibrate the encoder, then measure the sensor on a cone (orange, curved, and
   leaning away from the bumper), and see how far a touch pushes it.
 - With the encoder 5% out, the park course's robot sometimes tries a decoy six times and misses the

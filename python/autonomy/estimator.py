@@ -24,6 +24,7 @@ class PoseEstimator:
 
     GPS_SIGMA_M = 3.0             # Adafruit Ultimate GPS, typical
     DRIFT_PER_M = 0.03            # dead-reckoning position growth, sigma per metre
+    GPS_INTERVAL_S = 0.2          # fixes closer together than this share their errors: each counts for less
     GATE_SIGMAS = 3.5
     GATE_MIN_M = 6.0
     COG_MIN_SPEED = 0.4           # m/s: below this, course over ground is noise
@@ -41,7 +42,8 @@ class PoseEstimator:
         self.start_heading = start_heading
         self.last_odometer = None
         self.last_t = None
-        self.straight_fixes = 0
+        self.straight_fixes = 0.0
+        self.last_fix_t = None
         self.rejected = 0
         self.accepted = 0
         self.last_fix = None
@@ -77,6 +79,11 @@ class PoseEstimator:
     def gps_update(self, sensors, heading):
         fix = sensors.gps
         self.last_fix = fix
+        # How much this fix counts: 1 at 5 Hz or slower, a half at 10 Hz.
+        weight = 1.0
+        if self.last_fix_t is not None:
+            weight = min(1.0, max(0.0, fix.t - self.last_fix_t) / self.GPS_INTERVAL_S)
+        self.last_fix_t = fix.t
         if self.frame is None:
             # The first fix sets the world origin where the robot is now.
             self.frame = LocalFrame(fix.lat, fix.lon)
@@ -92,22 +99,23 @@ class PoseEstimator:
             self.rejected += 1
             return
         self.accepted += 1
-        gain = self.variance / (self.variance + r)
+        gain = weight * self.variance / (weight * self.variance + r)
         self.correction[0] += gain * (gx - px)
         self.correction[1] += gain * (gy - py)
         self.variance *= (1 - gain)
         # Course over ground aligns the heading while driving straight.
         if (fix.course is not None and fix.speed is not None and fix.speed > self.COG_MIN_SPEED
                 and abs(sensors.steering) < self.COG_MAX_STEER and sensors.speed > self.COG_MIN_SPEED):
-            self.straight_fixes += 1
+            self.straight_fixes += weight
             if self.straight_fixes >= 3 and sensors.yaw is not None:
                 error = heading_difference(fix.course, heading)
                 if abs(error) < 60 or self.heading_sigma > 30:
                     gain = self.COG_GAIN if self.heading_sigma < 30 else 0.5
+                    gain = 1 - (1 - gain) ** weight
                     self.heading_offset = wrap360(self.heading_offset + gain * error)
                     self.heading_sigma = max(2.0, self.heading_sigma * (1 - gain))
         else:
-            self.straight_fixes = 0
+            self.straight_fixes = 0.0
 
     def pose(self):
         return Pose(self.local.x + self.correction[0], self.local.y + self.correction[1], self.local.heading)

@@ -11,7 +11,7 @@ on simulated devices, so the modes, the command watchdog and the URC mailbox are
                 wheels that stall against obstacles and in rough ground
     devices     encoder, BNO085 (in its own yaw frame), VL6180X bumper, three rear VL53L1X,
                 RC receiver (no transmitter), steering servo and ESC: the firmware's interfaces
-    GPS         5 Hz fixes with a slowly wandering bias, noise and the odd multipath jump
+    GPS         10 Hz fixes (config.gps_hz) with a slowly wandering bias, noise and the odd multipath jump
     camera      cone detections (field of view, range, line of sight, misses, noise, decoys)
                 and depth sectors like perception.depth_sectors gives on the robot
     URC         a scripted handheld on the ESP32's UART: HELLO every 2 s, opens the mission,
@@ -362,29 +362,37 @@ class SimRange:
 # -- the Pi's other sensors -------------------------------------------------------------
 
 class SimGPS:
-    """5 Hz fixes: the truth plus a slowly wandering bias, noise, and rare multipath jumps."""
+    """Fixes `hz` times a second: the truth plus a slowly wandering bias, noise, and rare
+    multipath jumps. The noise, wander and jump rate are for 5 Hz. Faster fixes are no better
+    informed: their noise is correlated just enough that averaging a second of them gains nothing."""
 
-    def __init__(self, physics, rng, frame, clock, bias=(0.0, 0.0), noise=1.0, wander=0.02, jump_rate=0.002):
+    def __init__(self, physics, rng, frame, clock, bias=(0.0, 0.0), noise=1.0, wander=0.02, jump_rate=0.002,
+                 hz=5):
         self.p = physics
         self.rng = rng
         self.frame = frame
         self.clock = clock
         self.bias = list(bias)
         self.noise = noise
-        self.wander = wander
-        self.jump_rate = jump_rate
+        self.interval = 1.0 / hz
+        self.wander = wander * math.sqrt(self.interval / 0.2)
+        self.jump_rate = jump_rate * self.interval / 0.2
+        self.carry = max(0.0, (0.2 - self.interval) / (0.2 + self.interval))    # noise kept from the last fix
+        self.error = [0.0, 0.0]
         self.next_fix = 0.5
         self.jumps = 0
 
     def poll(self):
         t = self.clock()
-        if t < self.next_fix:
+        if t < self.next_fix - 1e-6:
             return None
-        self.next_fix = t + 0.2
+        self.next_fix += self.interval
         self.bias[0] += self.rng.gauss(0, self.wander)
         self.bias[1] += self.rng.gauss(0, self.wander)
-        x = self.p.x + self.bias[0] + self.rng.gauss(0, self.noise)
-        y = self.p.y + self.bias[1] + self.rng.gauss(0, self.noise)
+        fresh = self.noise * math.sqrt(1 - self.carry ** 2)
+        self.error = [self.carry * e + self.rng.gauss(0, fresh) for e in self.error]
+        x = self.p.x + self.bias[0] + self.error[0]
+        y = self.p.y + self.bias[1] + self.error[1]
         if self.rng.random() < self.jump_rate:
             self.jumps += 1
             x += self.rng.choice((-1, 1)) * self.rng.uniform(15, 30)
@@ -582,7 +590,7 @@ class SimCrawler:
         frame = LocalFrame(*SIM_ORIGIN)
         gps_cfg = self.world['gps']
         self.gps = SimGPS(p, r, frame, self.clock, gps_cfg.get('bias', (0.0, 0.0)), gps_cfg.get('noise', 1.0),
-                          gps_cfg.get('wander', 0.02), gps_cfg.get('jump_rate', 0.002))
+                          gps_cfg.get('wander', 0.02), gps_cfg.get('jump_rate', 0.002), config.gps_hz)
         self.camera = SimCamera(p, c, r, fov=camera_fov)      # the detector's view (oak.py: crop ~40)
         self.stm32 = STM32Board(BioloidMaster(self.serial))
         self.platform = CrawlerPlatform(self.stm32, self.gps, self.camera, web=web, config=config, clock=self.clock)

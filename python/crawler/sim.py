@@ -582,7 +582,8 @@ class SimCrawler:
         self.imu = SimIMU(p, r, config.imu_yaw_sign)
         # The VL6180X sees about 25 degrees, and reads what the real one read on the bench.
         front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 1.5, 25.0, front_reading)
-        back = [SimRange(p, c, r, b, -REAR_BEHIND, 1.3, 0xFFFF, 8, 20) for b in config.rear_bearings]
+        back = [SimRange(p, c, r, b, forward - REAR_BEHIND, 1.3, 0xFFFF, 8, 20)
+                for b, forward in zip(config.rear_bearings, config.rear_offsets)]
         self.board = fw.module('crawler_board').CrawlerBoard(
             urc, device, SimEncoder(p, config.counts_per_metre, config.encoder_sign), SimDecoder(), SimDecoder(),
             self.steering_servo, self.motor_servo, self.imu, front, back, read_battery=lambda: 74)

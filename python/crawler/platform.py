@@ -105,11 +105,11 @@ class CrawlerPlatform(Platform):
         readings.append(RangeReading('front', 0.0, round(front_gap(state.front_mm)) / 1000.0 if valid else None, c.front_max_m, 25.0, 'bumper',
                                      self.c.front_ahead))
         names = ('back left', 'back', 'back right')
-        for name, bearing, mm in zip(names, c.rear_bearings, state.back_mm):
+        for name, bearing, forward, mm in zip(names, c.rear_bearings, c.rear_offsets, state.back_mm):
             m = mm / 1000.0
             ok = mm != ct.NO_RANGE and 0 < m < c.rear_max_m
             readings.append(RangeReading(name, bearing, m if ok else None, c.rear_max_m, 27.0, 'tof',
-                                         -self.c.rear_behind))
+                                         round(forward - c.rear_behind, 4)))
         return readings
 
     # -- driving --

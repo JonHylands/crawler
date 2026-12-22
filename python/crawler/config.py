@@ -77,7 +77,9 @@ class CrawlerConfig:
     throttle_slew: float = 150.0        # percent per second
     heading_gain: float = 2.2           # steering units per degree of heading error
     front_ahead: float = 0.34           # GUESS: the VL6180X, ahead of the rear axle (m)
-    rear_behind: float = 0.15           # GUESS: the rear VL53L1Xs, behind the rear axle (m)
+    rear_behind: float = 0.15           # GUESS: the centre rear VL53L1X, behind the rear axle (m)
+    rear_offsets: tuple = (0.029, 0.0, 0.029)   # CAD: each one this far ahead of the centre one (m); the
+                                        # sides are also 12.5 mm off the centreline, too little to matter
     camera_ahead: float = 0.30          # GUESS: the OAK-D, ahead of the rear axle (m)
     camera_height: float = 0.30         # GUESS: the OAK-D's lens above the ground (m)
     camera_tilt: float = -8.0           # GUESS: its pitch on the robot (degrees, + up)
@@ -86,7 +88,7 @@ class CrawlerConfig:
     cone_height: float = 0.46           # RoboMagellan cones: 18 inches
     front_max_m: float = 0.19           # VL6180X: readings at or above this mean nothing there
     rear_max_m: float = 1.3             # VL53L1X short mode
-    rear_bearings: tuple = (-135.0, 180.0, 135.0)   # left, centre, right: the sides 90 degrees apart
+    rear_bearings: tuple = (-135.0, 180.0, 135.0)   # CAD: left, centre, right; the sides 45 degrees off straight back
     # The STM32 (its UART1, J19 on Crawler's board), through a CP2102 USB adapter. The adapter is
     # clean at 921600 baud both ways and garbles 1 Mbaud, so that's the link's speed.
     bus_port: str = '/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0'

@@ -354,7 +354,10 @@ needs real driving (Crawler isn't drivable yet).
 - **Config values marked GUESS** in `python/crawler/config.py` need measuring on the robot: the
   dimensions and turning radius, the camera's position, the encoder's counts per metre (the "Drive
   5 m" mission is for this), the encoder, IMU yaw and steering signs, and the GPS port. The rear
-  range sensors are settled: -135, 180 and +135 degrees.
+  range sensors' mount is settled (CAD, 2026-12-22): -135, 180 and +135 degrees, the side ones 29 mm
+  ahead of the centre one and 12.5 mm either side of the middle. Still needed: how far the centre one
+  is behind the rear axle. Jon is remodelling the front bumper for the new chassis rails, so
+  `front_ahead`, `front_offset`, `length` and the front sensor's depth in the bumper wait for that.
 - **The turning radius can be measured now (2026-12-20)**, in RC form: the axles, links and
   steering are the ones the robot will use. Wheelbase 324 mm (Meus Racing links), about 50
   degrees of lock (the servo reaches it), 4.75" tyres; that predicts 0.27 m at the rear axle, and

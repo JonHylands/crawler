@@ -9,7 +9,7 @@
 #   the VL6180X is started on one call and read on a later one.
 #
 
-from machine import Pin
+from crystal_pin import output_pin
 from vl53l1x import VL53L1X
 from vl6180x import VL6180X
 import time
@@ -23,7 +23,7 @@ class LaserRangeSensor:
     LASER_SENSOR_VL6180X = 2
 
     def __init__(self, name, i2c, my_id, shutdown_pin_name, sensor_type):
-        self.shutdown_pin = Pin(shutdown_pin_name, Pin.OUT)
+        self.shutdown_pin = output_pin(shutdown_pin_name)
         self.shutdown()
         self.name = name
         self.my_id = my_id

@@ -8,9 +8,7 @@
 #
 #   This file builds the hardware; the control loop is crawler_board.py.
 #
-#   Files to copy to the board: main.py crawler_board.py control_table.py safety.py bus_device.py
-#   urc_link.py byte_queue.py Packet.py util.py encoder.py servo.py servo_decoder.py imu.py
-#   laser.py vl53l1x.py vl6180x.py
+#   To flash it: python3 -m crawler.flash (python/crawler/flash.py)
 #
 
 import micropython
@@ -55,7 +53,8 @@ PWM_TIMER = 3
 PWM_STEERING_CHANNEL = 1
 PWM_MOTOR_CHANNEL = 2
 
-# ToF LIDAR
+# ToF LIDAR, as Crawler's board wires them (J6-J9). C14 and C15: see crystal_pin.py. C13 is also
+# the STM32 board's button.
 FRONT_LIDAR_SHUTDOWN_PIN = 'C0'
 FRONT_LIDAR_ADDRESS = 0x30
 BACK_LEFT_LIDAR_SHUTDOWN_PIN = 'C13'

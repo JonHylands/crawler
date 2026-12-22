@@ -45,7 +45,7 @@ class BioloidMaster:
         self.errors = 0
 
     @classmethod
-    def open(cls, port_name, baud=1_000_000, timeout_s=0.01):
+    def open(cls, port_name, baud=921_600, timeout_s=0.01):
         import serial
         return cls(serial.Serial(port=port_name, baudrate=baud, timeout=timeout_s), timeout_s)
 

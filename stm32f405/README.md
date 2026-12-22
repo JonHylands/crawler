@@ -1,7 +1,7 @@
 # Crawler's STM32F405 (MicroPython)
 
 The board drives the steering servo and ESC, reads the RC receiver, the encoder, the BNO085
-(RVC mode) and the time-of-flight sensors. It is Bioloid device 140 to the Pi (UART1, 1 Mbaud),
+(RVC mode) and the time-of-flight sensors. It is Bioloid device 140 to the Pi (UART1, 921600 baud),
 and it reads the URC's packets from the ESP32 bridge (UART4) so it can decide for itself when
 the robot may move.
 
@@ -11,12 +11,18 @@ the robot may move.
     bus_device.py     the Bioloid device: the control table, and the URC mailbox
     urc_link.py       the ESP32's JSON lines: to the Pi, and the mission state
     control_table.py  the register map; python/crawler/control_table.py must be a copy
+    crystal_pin.py    outputs C14 and C15, which this MicroPython doesn't offer
 
-Copy to the board (for example `rshell cp *.py /flash/`, leaving out the `*_test.py` files):
+To flash it, put the wheels off the ground, plug this laptop into the board's own USB port, and from
+`python/` run (its help says what it needs):
 
-    main.py crawler_board.py control_table.py safety.py bus_device.py urc_link.py
-    byte_queue.py Packet.py util.py encoder.py servo.py servo_decoder.py imu.py
-    laser.py vl53l1x.py vl6180x.py
+    python3 -m crawler.flash            # sends what changed, checks it, restarts the board
+
+The source is too big for the board's 95 KB, so all but main.py is precompiled. Don't copy the .py
+files on by hand: they'd be loaded instead of the compiled ones.
+
+Leave the SD card slot empty: it shares C10 and C11 with the ESP32 link (UART4). With USB and the
+battery both connected, switch SW_ELECTRONICS off, since the board's 5 V would join the two supplies.
 
 ## The rules
 

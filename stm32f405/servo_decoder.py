@@ -23,6 +23,9 @@ class ServoDecoder:
         self.ic_pin = servo_pin
         self.ic_pin.init(Pin.AF_PP, pull=Pin.PULL_NONE, alt=Pin.AF1_TIM2)
         self.ic = decoder_timer.timer.channel(channel_number, pyb.Timer.IC, pin=self.ic_pin, polarity=pyb.Timer.BOTH)
+        # Pull down (after the channel, which sets no pull). With nothing driving it, this input
+        # otherwise picks up the servo outputs beside it, and an unplugged receiver looks alive.
+        self.ic_pin.init(Pin.AF_PP, pull=Pin.PULL_DOWN, alt=Pin.AF1_TIM2)
         self.ic_start = 0
         self.pulse_width = 0
         self.pulse_ms = 0           # time.ticks_ms() of the last good pulse (set in the interrupt)

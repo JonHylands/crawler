@@ -60,8 +60,10 @@ class CrawlerConfig:
     front_max_m: float = 0.19           # VL6180X: readings at or above this mean nothing there
     rear_max_m: float = 1.3             # VL53L1X short mode
     rear_bearings: tuple = (-135.0, 180.0, 135.0)   # left, centre, right: the sides 90 degrees apart
-    bus_port: str = '/dev/ttyAMA0'      # the Pi's UART to the STM32 (UART1 there)
-    gps_port: str = '/dev/ttyUSB0'      # GUESS: the Adafruit Ultimate GPS
+    # The STM32 (its UART1, J19 on Crawler's board), through a CP2102 USB adapter. The adapter is
+    # clean at 921600 baud both ways and garbles 1 Mbaud, so that's the link's speed.
+    bus_port: str = '/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0'
+    gps_port: str = '/dev/ttyUSB1'      # GUESS: the Adafruit Ultimate GPS
     gps_baud: int = 9600
 
 

@@ -34,7 +34,7 @@ WRITABLE = (TABLE_LED, TABLE_DESIRED_SPEED, TABLE_DESIRED_STEERING,
 
 class BusDevice:
 
-    def __init__(self, uart_number, urc_link, on_write=None, baud=1000000):
+    def __init__(self, uart_number, urc_link, on_write=None, baud=921600):
         self.port = UART(uart_number, baud, rxbuf=1000, timeout=0)
         self.urc_link = urc_link
         self.on_write = on_write          # on_write(start, length): after a write to the table

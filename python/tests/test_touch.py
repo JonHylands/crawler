@@ -1,6 +1,7 @@
 """Touching a cone with a bumper sensor that can't feel contact: measure the gap a little way off,
 then drive it by odometer (goals.Touch)."""
 import random
+from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import pytest
@@ -41,9 +42,10 @@ def creep(start_gap, profile=PROFILE, scale=1.0, stuck_at=None, vanish_at=None, 
         if not hasattr(answer, 'speed'):
             return None, gap, phases
         speed += (answer.speed - speed) * 0.4
-        if (gap <= 0.0 and not slides) or (stuck_at is not None and gap <= stuck_at):
+        spins = gap <= 0.0 and not slides and not profile.motor_stalls
+        if (gap <= 0.0 and not slides and profile.motor_stalls) or (stuck_at is not None and gap <= stuck_at):
             speed = 0.0
-        gap = gap - speed * DT if gone or slides else max(0.0, gap - speed * DT)
+        gap = gap - speed * DT if gone or slides else 0.0 if spins else max(0.0, gap - speed * DT)
         odometer += speed * DT * scale
         now += DT
     return None, gap, phases
@@ -83,8 +85,14 @@ def test_starting_too_close_to_measure(start):
     assert reason and gap <= 0.003
 
 
-def test_wheels_held_short_of_the_cone_are_not_a_touch():
-    assert creep(0.4, stuck_at=0.035)[0] is None
+@pytest.mark.parametrize('stalls,short', [(False, 0.035), (False, 0.01), (True, 0.035)])
+def test_wheels_held_short_of_the_cone_are_not_a_touch(stalls, short):
+    assert creep(0.4, profile=replace(PROFILE, motor_stalls=stalls), stuck_at=short)[0] is None
+
+
+def test_a_motor_that_stalls_against_the_cone_has_touched_it():
+    reason, gap, _ = creep(0.4, profile=replace(PROFILE, motor_stalls=True), scale=0.7)
+    assert reason == 'bumper contact, stopped against it' and gap <= 0.003
 
 
 def test_a_cone_that_goes_away_is_not_a_touch():
@@ -127,3 +135,4 @@ def test_every_touch_claimed_in_the_park_is_real(monkeypatch, seed, encoder_erro
     assert len(gaps) >= len(sim.course.cones) - (encoder_error > 1.0)
     assert max(gaps) <= 0.005, gaps
     assert not any(c['knocked'] for c in sim.course.cones)
+    assert max(c['pushed'] for c in sim.course.cones) <= 0.03

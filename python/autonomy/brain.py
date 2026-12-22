@@ -52,6 +52,9 @@ class Brain:
         for monitor in self.monitors:
             if isinstance(monitor, StuckMonitor):
                 monitor.note_command(intent.speed)
+                slip = monitor.take_slip()
+                if slip is not None:
+                    self.estimator.undo(*slip)
         record = dict(out.record)
         record['layer'] = layer
         if guard:

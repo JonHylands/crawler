@@ -245,7 +245,7 @@ class SequenceNavigator(Navigator):
     def execute_moving(self, ctx):
         while self.index < len(self.moves):
             seconds, speed, steer = self.moves[self.index]
-            if ctx.now - self.move_started < seconds:
+            if ctx.now - self.move_started < seconds - 0.01:      # off the tick's edge, so replays decide the same
                 return Intent(speed, None, steer, 'escape move {}'.format(self.index + 1))
             self.index += 1
             self.move_started = ctx.now

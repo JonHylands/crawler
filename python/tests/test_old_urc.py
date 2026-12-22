@@ -322,7 +322,7 @@ def test_urc_dies_mid_mission(rig):
     assert rig.run(3, lambda: rig.state().mode == ct.MODE_AUTONOMOUS)
     rig.urc_alive = False                                # battery out: no HELLOs, nothing
     assert rig.run(8, lambda: rig.state().mode == ct.MODE_STOPPED)
-    rig.run(1)
+    rig.run(1.5)
     assert abs(rig.sim.physics.speed) < 0.02
     rig.urc_alive = True                                 # back, trigger still held: stays stopped
     rig.run(3)

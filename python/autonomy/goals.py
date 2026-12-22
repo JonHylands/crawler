@@ -222,7 +222,8 @@ class Touch(Goal):
       by odometer (closing), plus `touch_press`. Too few readings by then: stop and take more
       (measuring).
 
-    Either way, up against something close with the wheels stopped is contact too."""
+    Either way, if the robot's motor can stall (`motor_stalls`), up against something close with the
+    wheels stopped is contact too."""
 
     name = 'Touch'
     normal = frozenset({'stopped'})     # pressed against the cone, or measuring, isn't being stuck
@@ -230,6 +231,7 @@ class Touch(Goal):
 
     PRESSED_RANGE = 0.06      # m: the bumper this close and the wheels stopped is contact too
     PRESSED_S = 0.6
+    PRESSED_M = 0.004         # m: the wheels have turned less than this meanwhile
     START_S = 1.0             # s: time to get moving, before stopped wheels mean anything
     EDGE_S = 0.01             # s: off the tick's edge, so a replay's rounded times decide the same
     GAP_READINGS = 5          # the gap is the median of at least this many
@@ -272,10 +274,11 @@ class Touch(Goal):
             return 'contact, by odometer'
         # Up against it: the bumper reads close and the wheels have stopped while creeping.
         close = self.PRESSED_RANGE if p.touch_from is None else p.bumper_min_range + 0.01
-        if (gap is not None and gap <= close and abs(ctx.snapshot.sensors.speed) < 0.02
+        if (p.motor_stalls and gap is not None and gap <= close
                 and self.phase != 'measuring' and ctx.now - self.driving_since >= self.START_S - self.EDGE_S):
-            if self.pressed_since is None:
-                self.pressed_since = ctx.now
+            odometer = ctx.snapshot.sensors.odometer
+            if self.pressed_since is None or abs(odometer - self.pressed_odometer) >= self.PRESSED_M:
+                self.pressed_since, self.pressed_odometer = ctx.now, odometer
             elif ctx.now - self.pressed_since >= self.PRESSED_S - self.EDGE_S:
                 return 'bumper contact, stopped against it'
         else:
@@ -311,6 +314,8 @@ class Touch(Goal):
     def go(self, ctx, phase):
         if self.phase == 'measuring':
             self.driving_since = ctx.now
+        p = ctx.profile
+        self.navigator.speed = (p.touch_close_speed or p.touch_speed) if phase == 'closing' else p.touch_speed
         self.set_phase(phase)
 
     def succeeded(self, ctx):

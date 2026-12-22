@@ -17,6 +17,8 @@ class AckermannModel:
         self.throttle = 0.0
         self.steering = 0.0
 
+    SLOWING = 0.1           # m/s: the most overspeed the integral takes notice of
+
     def reset(self):
         self.integral = 0.0
         self.throttle = 0.0
@@ -44,12 +46,18 @@ class AckermannModel:
         else:
             if (want > 0) != (measured_speed > 0.05) and abs(measured_speed) > 0.05:
                 self.integral = 0.0          # changing direction: start the integral again
-            self.integral += c.speed_gain * (want - measured_speed) * dt
+            # Never throttle the other way to slow down: across the deadband that's a lurch backwards.
+            # The least is none, and the motor's drag brake slows it.
+            way = 1.0 if want > 0 else -1.0
+            error = want - measured_speed
+            if way * error < -self.SLOWING:                # much too fast: it's slowing already, so don't
+                error = -way * self.SLOWING                # wind the integral down as if it weren't
+            self.integral += c.speed_gain * error * dt
+            start = way * c.throttle_deadband + 100.0 * want / c.full_throttle_speed
             self.integral = clamp(self.integral, -c.max_throttle / 2, c.max_throttle / 2)
-            target = 100.0 * want / c.full_throttle_speed + self.integral
-            if abs(target) > 0.1:
-                target += c.throttle_deadband if target > 0 else -c.throttle_deadband
-            target = clamp(target, -c.max_throttle, c.max_throttle)
+            if way * (start + self.integral) < 0:
+                self.integral = -start
+            target = clamp(start + self.integral, -c.max_throttle, c.max_throttle)
         step = c.throttle_slew * dt if dt > 0 else c.throttle_slew * 0.05
         self.throttle += clamp(target - self.throttle, -step, step)
         if target == 0.0 and abs(self.throttle) < c.throttle_deadband:

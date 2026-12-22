@@ -34,6 +34,8 @@ class RobotProfile:
     touch_range: Optional[float] = 0.04     # m: the bumper sensor reads this or less on contact. None: it can't tell
     touch_from: Optional[float] = None      # m: instead, measure the gap this far off and drive it by odometer
     touch_press: float = 0.01               # m: ...and this much further, to be sure of touching
+    touch_close_speed: Optional[float] = None   # m/s for that last part (None: touch_speed)
+    motor_stalls: bool = True               # against something solid the wheels stop (False: they spin)
     bumper_min_range: float = 0.0           # m: the bumper sensor can't measure gaps smaller than this
     slow_range: float = 1.5           # m: avoid obstacles closer than this ahead
     stop_range: float = 0.15          # m: closer than this ahead, stop and back up

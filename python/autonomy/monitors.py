@@ -7,16 +7,19 @@ apart (reflexes react within a tick, monitors to situations over seconds).
 
 from .engine import Monitor
 from .goals import GetUnstuck
+from .progress import Progress
 
 
 class StuckMonitor(Monitor):
-    """Commanded to move, but the encoder shows no progress for stall_seconds: push GetUnstuck."""
+    """Commanded to move but not moving: push GetUnstuck. Either the encoder shows no progress for
+    stall_seconds, or it does and everything else says otherwise (progress.py): wheels spinning."""
 
     name = 'stuck'
     MIN_COMMAND = 0.08        # m/s commanded counts as "trying to move"
     MIN_PROGRESS = 0.05       # m in the window counts as moving
 
     def __init__(self):
+        self.progress = Progress()
         self.reset()
 
     RECENT_S = 20.0           # stuck again this soon after an escape, near the same place...
@@ -28,6 +31,8 @@ class StuckMonitor(Monitor):
         self.commanded = 0.0
         self.count = 0
         self.last_escape = None   # (t, x, y, level)
+        self.slip = None          # (dx, dy) the local pose moved while the wheels spun, for the brain to undo
+        self.progress.reset()
 
     def note_command(self, speed):
         self.commanded = speed
@@ -38,6 +43,16 @@ class StuckMonitor(Monitor):
         trying = abs(self.commanded) >= self.MIN_COMMAND and ctx.snapshot.mode == 'AUTONOMOUS'
         if not trying or engine.expects('stopped'):
             self.window_start, self.window_odometer = ctx.now, odo
+            self.progress.reset()
+            return
+        if self.progress.update(ctx.now, ctx.snapshot, 1 if self.commanded > 0 else -1, ctx.profile.turn_radius):
+            odo_then, x, y = self.progress.start
+            local = ctx.snapshot.local
+            self.slip = (local.x - x, local.y - y)
+            reason = 'wheels turned {:.1f} m but it isn\'t moving, by {}'.format(
+                abs(odo - odo_then), ' and '.join(sorted(self.progress.votes)))
+            self.progress.reset()
+            self.stuck(ctx, reason)
             return
         if self.window_start is None:
             self.window_start, self.window_odometer = ctx.now, odo
@@ -47,9 +62,16 @@ class StuckMonitor(Monitor):
             return
         if ctx.now - self.window_start < ctx.profile.stall_seconds:
             return
-        self.window_start, self.window_odometer = ctx.now, odo
+        self.stuck(ctx, 'no encoder progress for {:.1f} s at {:.2f} m/s'.format(ctx.profile.stall_seconds, self.commanded))
+
+    def take_slip(self):
+        slip, self.slip = self.slip, None
+        return slip
+
+    def stuck(self, ctx, reason):
+        engine = ctx.engine
+        self.window_start, self.window_odometer = ctx.now, ctx.snapshot.sensors.odometer
         self.count += 1
-        reason = 'no encoder progress for {:.1f} s at {:.2f} m/s'.format(ctx.profile.stall_seconds, self.commanded)
         current = engine.find(GetUnstuck)
         if current is not None:
             if current.escalate(ctx):

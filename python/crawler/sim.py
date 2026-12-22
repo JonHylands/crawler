@@ -5,10 +5,10 @@ controller, the goal engine, the platform and the Pi's Bioloid packets. Here the
 firmware runs too (crawler_board.py, bus_device.py, urc_link.py, safety.py, via firmware.py),
 on simulated devices, so the modes, the command watchdog and the URC mailbox are the board's.
 
-    world       a course: cones, trees and posts, hedges (walls), rough patches that stall the
-                wheels, decoys the cone detector may mistake for cones, and GPS error
+    world       a course: cones, trees and posts, hedges (walls), rough patches and hidden snags
+                that stop it, decoys the cone detector may mistake for cones, and GPS error
     physics     a bicycle model with Crawler's wheelbase and steering lock, a lagging ESC,
-                wheels that stall against obstacles and in rough ground
+                tyres that spin against obstacles and in rough ground
     devices     encoder, BNO085 (in its own yaw frame), VL6180X bumper, three rear VL53L1X,
                 RC receiver (no transmitter), steering servo and ESC: the firmware's interfaces
     GPS         10 Hz fixes (config.gps_hz) with a slowly wandering bias, noise and the odd multipath jump
@@ -58,6 +58,7 @@ def load_world(name_or_path):
     w.setdefault('walls', [])
     w.setdefault('rough', [])
     w.setdefault('decoys', [])
+    w.setdefault('snags', [])
     w.setdefault('gps', {})
     w.setdefault('start', [0, 0, 0])
     return w
@@ -112,10 +113,11 @@ class Course:
     def __init__(self, world):
         self.world = world
         self.cones = [{'x': c[0], 'y': c[1], 'name': str(c[2]) if len(c) > 2 else str(i + 1),
-                       'touched': False, 'knocked': False} for i, c in enumerate(world['cones'])]
+                       'touched': False, 'knocked': False, 'pushed': 0.0} for i, c in enumerate(world['cones'])]
         self.trees = world['trees']
         self.walls = world['walls']
         self.rough = world['rough']
+        self.snags = world['snags']         # [x, y, r]: rocks and roots that stop it and no sensor sees
         self.decoys = world['decoys']
 
     def ray(self, x, y, heading, max_range, cones=True):
@@ -147,6 +149,8 @@ class Course:
         best, cone = float('inf'), None
         for tx, ty, r in self.trees:
             best = min(best, math.hypot(x - tx, y - ty) - r)
+        for sx, sy, r in self.snags:
+            best = min(best, math.hypot(x - sx, y - sy) - r)
         for x1, y1, x2, y2 in self.walls:
             best = min(best, _point_segment(x, y, x1, y1, x2, y2))
         for c in self.cones:
@@ -190,14 +194,15 @@ class CrawlerPhysics:
         self.course = course
         self.rng = rng
         self.x, self.y, self.heading = float(start[0]), float(start[1]), float(start[2])
-        self.speed = 0.0
+        self.speed = 0.0            # over the ground
+        self.wheel_speed = 0.0
         self.steer = 0.0
         self.wheel_distance = 0.0
-        self.stalled = False
+        self.spinning = False
+        self.spun = 0.0             # m the tyres have turned without moving it
         self.bumps = 0
         self.cone_contacts = 0      # gentle presses on a cone: touches, not bumps
         self.knocks = 0
-        self.stuck_in_rough = False
         self.touch_events = []
         self.t = 0.0
 
@@ -214,11 +219,12 @@ class CrawlerPhysics:
             target = 0.0
         else:
             target = (throttle - math.copysign(self.DEADBAND, throttle)) / (100 - self.DEADBAND) * self.FULL_SPEED
-        self.speed += (target - self.speed) * min(1.0, dt / self.ESC_LAG)
-        if abs(self.speed) < 1e-4:
-            self.speed = 0.0
-            self.stalled = False
+        self.wheel_speed += (target - self.wheel_speed) * min(1.0, dt / self.ESC_LAG)
+        self.spinning = False
+        if abs(self.wheel_speed) < 1e-4:
+            self.wheel_speed = self.speed = 0.0
             return
+        impact, self.speed = self.speed, self.wheel_speed
         dist = self.speed * dt
         heading_rate = math.degrees(self.speed / WHEELBASE * math.tan(math.radians(self.steer)))
         new_heading = wrap360(self.heading + heading_rate * dt)
@@ -226,45 +232,40 @@ class CrawlerPhysics:
         nx, ny = offset(self.x, self.y, mid, dist)
         # Rough ground: going forward into it the wheels dig in; reversing gets out.
         if self.speed > 0 and self.course.in_rough(*offset(nx, ny, new_heading, BODY_CENTRE_AHEAD)):
-            self.stuck_in_rough = True
-            self.stall()
+            self.spin(dist)
             return
-        self.stuck_in_rough = False
         # Bodies: the circle round the front, and one round the rear for reversing.
         probe = offset(nx, ny, new_heading, BODY_CENTRE_AHEAD if self.speed > 0 else -REAR_BEHIND)
         clearance, cone = self.course.clearance(*probe)
         if clearance < BODY_RADIUS:
-            # A cone touched gently by the bumper counts; pushed hard, it's knocked over. Pressing
-            # on a cone gently is what touching it means, so it isn't a bump: anything else is.
-            if cone is not None and self.speed > 0:
-                if self.speed > 0.3:
-                    cone['knocked'] = True
-                    self.knocks += 1
-                    self.touch_events.append((self.t, cone['name'], 'knocked'))
-                    self.bumps += 1
-                else:
-                    self.cone_contacts += 1
-                    if not cone['touched']:
-                        cone['touched'] = True
-                        self.touch_events.append((self.t, cone['name'], 'touched'))
-            else:
+            # A cone touched gently counts, and gives way: the robot pushes it along. Hit hard, it's
+            # knocked over. Anything else stops the robot, and its tyres spin.
+            if cone is None or self.speed < 0:
                 self.bumps += 1
-            self.stall()
-            return
-        self.stalled = False
+                self.spin(dist)
+                return
+            if impact > 0.3:
+                cone['knocked'] = True
+                self.knocks += 1
+                self.touch_events.append((self.t, cone['name'], 'knocked'))
+                self.bumps += 1
+            else:
+                self.cone_contacts += 1
+                if not cone['touched']:
+                    cone['touched'] = True
+                    self.touch_events.append((self.t, cone['name'], 'touched'))
+                cone['x'], cone['y'] = offset(cone['x'], cone['y'], mid, dist)
+                cone['pushed'] += dist
         self.x, self.y, self.heading = nx, ny, new_heading
-        # The judge's view: the bumper's front within 2 cm of a cone, slowly, is a touch.
-        if self.speed > 0:
-            front_clear, near_cone = self.course.clearance(*self.front())
-            if near_cone is not None and front_clear <= 0.02 and not near_cone['touched'] and self.speed <= 0.3:
-                near_cone['touched'] = True
-                self.touch_events.append((self.t, near_cone['name'], 'touched'))
         # Wheel slip on loose ground: the encoder runs a little ahead of the ground.
         self.wheel_distance += dist * (1.0 + 0.03 * self.rng.random())
 
-    def stall(self):
+    def spin(self, dist):
+        """Blocked. The motor never stalls: the tyres spin, and the encoder counts it."""
         self.speed = 0.0
-        self.stalled = True
+        self.spinning = True
+        self.spun += abs(dist)
+        self.wheel_distance += dist
 
 
 # -- devices, as the firmware sees them -----------------------------------------------
@@ -366,6 +367,8 @@ class SimGPS:
     multipath jumps. The noise, wander and jump rate are for 5 Hz. Faster fixes are no better
     informed: their noise is correlated just enough that averaging a second of them gains nothing."""
 
+    SPEED_LAG = 1.5             # s
+
     def __init__(self, physics, rng, frame, clock, bias=(0.0, 0.0), noise=1.0, wander=0.02, jump_rate=0.002,
                  hz=5):
         self.p = physics
@@ -379,6 +382,7 @@ class SimGPS:
         self.jump_rate = jump_rate * self.interval / 0.2
         self.carry = max(0.0, (0.2 - self.interval) / (0.2 + self.interval))    # noise kept from the last fix
         self.error = [0.0, 0.0]
+        self.speed = 0.0            # a receiver's speed lags
         self.next_fix = 0.5
         self.jumps = 0
 
@@ -397,7 +401,8 @@ class SimGPS:
             self.jumps += 1
             x += self.rng.choice((-1, 1)) * self.rng.uniform(15, 30)
         lat, lon = self.frame.to_latlon(x, y)
-        speed = abs(self.p.speed) + abs(self.rng.gauss(0, 0.05))
+        self.speed += (self.p.speed - self.speed) * min(1.0, self.interval / self.SPEED_LAG)
+        speed = abs(self.speed) + abs(self.rng.gauss(0, 0.05))
         course = wrap360(self.p.heading + (180 if self.p.speed < 0 else 0) + self.rng.gauss(0, 3 if speed > 0.4 else 40))
         return GPSFix(t, lat, lon, 9, 1, 1.1, speed, course)
 
@@ -633,7 +638,7 @@ class SimLog:
         return {'world': {
             'name': w.get('name'),
             'walls': [[mm(v) for v in wall] for wall in w['walls']],
-            'posts': [[mm(x), mm(y), mm(r)] for x, y, r in w['trees']],
+            'posts': [[mm(x), mm(y), mm(r)] for x, y, r in w['trees'] + w['snags']],
             'areas': [[mm(x), mm(y), mm(r)] for x, y, r in w['rough']],
             'marks': [{'x': mm(c[0]), 'y': mm(c[1]), 'name': str(c[2]) if len(c) > 2 else str(i + 1), 'kind': 'cone'}
                       for i, c in enumerate(w['cones'])] +

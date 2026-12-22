@@ -324,7 +324,8 @@ head) and doesn't carry over. What does, built once in `autonomy` so Roz uses it
   getting anywhere (Roz pinned at a chair leg flipped between veering and straight every half
   second; a break of up to 1 s no longer restarts the watch). They need only the heading and the
   commands: shared monitors almost as they are. The cheapest piece.
-- **Stuck from evidence, not from the drive:** Roz's `StuckDetector` votes moving / stuck /
+- **Stuck from evidence, not from the drive** (first version built 2026-12-22, `autonomy/progress.py`; the
+  camera's own motion isn't used yet)**:** Roz's `StuckDetector` votes moving / stuck /
   nothing from independent sources, and stuck needs a stuck vote and no moving vote. For
   Crawler the gap is wheel slip: a wheel spinning on a rock or in loose ground shows encoder
   progress while the robot goes nowhere, likely the commonest stuck for a rock crawler. So: a
@@ -373,12 +374,19 @@ needs real driving (Crawler isn't drivable yet).
   outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
   Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.
   Measure it, and the throttle deadband, before it drives itself.
-- **The motor never stalls (Jon, 2026-12-22).** It's a Spektrum Firma 2-in-1: a sensored brushless motor with FOC: the tyres spin
-  long before it stops, and it can crawl under 10 mm/s at full torque. The code and the sim assume
-  the opposite: in the sim, contact stops the wheels, and that's how all its touches end. On the
-  robot they'd end by odometer. `StuckMonitor` waits for the encoder to stop, so it would miss
-  spinning tyres. To do: make the sim's tyres spin against things (with the encoder counting), drive
-  the last 50 mm much slower, and notice being stuck without the encoder (see the evidence monitor).
+- **The motor never stalls (Jon, 2026-12-22).** It's a Spektrum Firma 2-in-1: a sensored brushless
+  motor with FOC. The tyres spin long before it stops, and it can crawl under 10 mm/s at full torque.
+  Built the same day, sim only so far:
+  - The sim's tyres spin when it's blocked, with the encoder counting; a cone is pushed along. Worlds
+    can have `snags`, rocks and roots no sensor sees.
+  - The last 50 mm to a cone is at 3 cm/s (`touch_close_speed`), and stopped wheels don't count as
+    contact (`motor_stalls`). Sim: every touch real, cones pushed about 13 mm, 20 to 26 the last one.
+  - Stuck is judged from the ranges, the turning and the GPS against the encoder
+    (`autonomy/progress.py`), and the distance the tyres spun is taken back out of the position. Sim:
+    noticed in about 4 s, no false alarms; before, it spun for 90 m. It can't tell in the open with no
+    GPS until it steers. To check at the park: the real GPS's speed was poor at 0.3 m/s, which might
+    give false alarms when driving slowly.
+  - Fixed on the way: slowing down could throttle backwards across the ESC's deadband, and lurch.
 - **Motor/ESC settings (Firma manual; Jon has the programmer box).** Factory: RPM/Throttle Matching on
   (it holds its speed under load: leave it on), forward force 100%, reverse 50%, drag brake 80% at
   rate 4, punch 5, cutoff medium, BEC 6 V. To try first: forward and reverse both 50% (the code
@@ -389,6 +397,14 @@ needs real driving (Crawler isn't drivable yet).
 - **Steering servo: a Reefs 777, powered straight from the battery (Jon).** The motor's BEC isn't used
   at all, and the board's servo and motor plugs carry only signal and ground (pin 2 of J17 and J18 is
   unconnected), which suits both.
+- **Terrain (Jon, 2026-12-22).** The chassis is a Capra built from high-quality aftermarket parts. It
+  drives over almost anything the camera can't see, climbs 60 degrees with traction, and sidehills at
+  45, though the robot's higher centre of gravity will lower that. The code assumes flat ground:
+  - Anything 8 cm above level is an obstacle to the depth grid, so a plain uphill is one too. Worked
+    out with the real code: on a 5 degree slope it sees an obstacle 0.9 m ahead, on 8 or more 0.6 m,
+    and it avoids anything nearer than 1.6 m. It should judge steps and steepness, not height.
+  - Nothing watches pitch and roll: no slowing, turning downhill or stopping before it tips.
+  - Distance on a slope isn't turned into distance on the map: 6% over at 20 degrees, 15% at 30.
 - **What counts as touching a cone (2026-12-22, check the event's own rules).** Any part of the robot
   counts (Jon), but Jon thinks the cone's base doesn't: aim to touch its body. RoboGames' page (as a
   web search quoted it; the page itself wouldn't open) says a bonus cone that is moved or knocked over

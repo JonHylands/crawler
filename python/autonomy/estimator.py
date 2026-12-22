@@ -76,6 +76,11 @@ class PoseEstimator:
             self.gps_update(sensors, heading)
         return self.pose()
 
+    def undo(self, dx, dy):
+        """The wheels were spinning: the robot didn't really move this far."""
+        self.local.x -= dx
+        self.local.y -= dy
+
     def gps_update(self, sensors, heading):
         fix = sensors.gps
         self.last_fix = fix

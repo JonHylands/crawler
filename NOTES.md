@@ -18,14 +18,25 @@ the IMU; the front VL6180X.
   `steering_sign` must be -1.
 - **IMU:** yaw grows clockwise with the chip side up. A disturbed plug froze it until a power cycle
   (the STM32 can't reset it): use plugs that lock.
-- **Front VL6180X:** a finger touching it reads 17-23 mm, above `touch_range` (15 mm). A hand
-  showed up only within 68 mm.
+- **Front VL6180X,** recessed 5 mm in the bumper, white card, by hand with a ruler. (Its driver set
+  the early convergence limit 256 times too high, so it saw nothing past about 6 cm: fixed.)
+
+  | Gap from the bumper (mm) | 0 | 5 | 10 | 20 | 50 | 100 | 150 |
+  |---|---|---|---|---|---|---|---|
+  | Reading (mm) | 21-23 | 22 | 27 | 31 | 62 | 113 | 159 |
+
+  Each is steady to about 4 mm. From a 20 mm gap out, it reads the gap plus about 9 to 13 mm. Closer
+  than about 10 mm it hardly changes, so it can't tell touching from 5 mm away.
+- **Touching a cone (decided with Jon):** don't use the sensor for the contact itself. Creep until it
+  measures a gap of about 50 mm, then drive exactly that far by the encoder. Not built yet: `Touch`
+  (`python/autonomy/goals.py`) still waits for a reading of `touch_range` (15 mm), which this sensor
+  never gives. Its fallback, close and the wheels stopped, does work here.
 
 **To do:**
 - Move the adapter to the Pi, push the code there (`git push robot main`) and repeat the link test.
 - GPS on the Pi: its port and speed are guesses (`/dev/ttyUSB1`, 9600).
-- With the bumper on: check the front sensor against a ruler and white paper at 2, 5 and 10 cm, and
-  set `touch_range` from a real cone.
+- Build the touch by odometer (above), in the sim first. It needs the encoder calibrated, and the
+  sensor's correction checked on a real cone: orange, curved, and leaning away from the bumper.
 - Rear VL53L1X: find or make them. They're the first real test of the C14 and C15 pins.
 - Encoder: magnet back on the motor shaft (it counted both ways in an earlier build), then its sign
   and `counts_per_metre`.

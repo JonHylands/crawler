@@ -85,7 +85,10 @@ class VL6180X:
         # Additional settings defaults from community
         self.myWrite16(0x001C, 0x32)  # Max convergence time
         self.myWrite16(0x002D, 0x10 | 0x01)  # Range check enables
-        self.myWrite16(0x0022, 0x7B)  # Eraly coinvergence estimate
+        # Early convergence estimate, a 16-bit register: 0x007B. (Writing only 0x7B to its high byte
+        # made it 0x7B00, and the sensor gave up on anything past about 5 cm.)
+        self.myWrite16(0x0022, 0x00)
+        self.myWrite16(0x0023, 0x7B)
         self.myWrite16(0x0120, 0x01)  # Firmware result scaler
 
     def identify(self):

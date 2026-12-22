@@ -171,16 +171,19 @@ def default_range_lanes(info, profile):
     return lanes
 
 
-def default_lanes(profile):
+def default_lanes(profile, by_hand=False):
     """The timeline's other signal lanes: a key of the `c` record, its scale and title."""
-    return [
-        {'key': 'speed', 'title': 'speed m/s', 'lo': -0.5, 'hi': round(profile.cruise_speed * 1.3, 1), 'zero': True},
-        {'key': 'spd', 'title': 'cmd m/s', 'lo': -0.5, 'hi': round(profile.cruise_speed * 1.3, 1), 'zero': True},
+    top = by_hand and profile.top_speed or round(profile.cruise_speed * 1.3, 1)
+    lanes = [
+        {'key': 'speed', 'title': 'speed m/s', 'lo': -top if by_hand else -0.5, 'hi': top, 'zero': True},
+        {'key': 'spd', 'title': 'cmd m/s', 'lo': -0.5, 'hi': top, 'zero': True},
         {'key': 'steer', 'title': 'steer', 'lo': -1, 'hi': 1, 'zero': True, 'places': 2},
         {'key': 'heading', 'title': 'heading °', 'lo': 0, 'hi': 360, 'circ': True},
         {'key': 'pitch', 'title': 'pitch °', 'lo': -35, 'hi': 35, 'zero': True},
+        {'key': 'roll', 'title': 'roll °', 'lo': -35, 'hi': 35, 'zero': True},
         {'key': 'sigma', 'title': 'σ mm', 'lo': 0, 'hi': 3000},
     ]
+    return [lane for lane in lanes if not (by_hand and lane['key'] == 'spd')]     # nothing's commanded
 
 
 def default_body(profile):

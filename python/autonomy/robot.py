@@ -43,6 +43,7 @@ class RobotProfile:
     stall_seconds: float = 2.5        # commanded to move, no movement for this long: stuck
     max_climb: Optional[float] = None       # degrees nose up or down it may drive (None: nothing watches the tilt)
     max_lean: Optional[float] = None        # degrees it may lean sideways
+    top_speed: Optional[float] = None       # m/s flat out: the speed lane's scale when a person drives
     telemetry_units: float = 1.0      # pos in telemetry: metres times this
 
 
@@ -73,12 +74,21 @@ class Platform:
     def close(self):
         pass
 
+    def drive_by_hand(self):
+        """Called every tick a by-hand mission runs (not while it's paused): let the person's
+        remote control drive. Returns False if the remote isn't heard."""
+        return False
+
     # -- the cycle log (cyclelog.py) --
 
     def log_header(self):
         """Extra header fields for a run's cycle log: a 'body' to draw on the map, signal
         'lanes', a simulator's 'sim' (its world), ... Robot-specific; {} for none."""
         return {}
+
+    def log_lanes(self):
+        """Signal lanes to show after the default ones (cyclelog.default_lanes)."""
+        return []
 
     def log_range_lanes(self, range_info):
         """The timeline's range lanes (see cyclelog.default_range_lanes), or None for the default."""

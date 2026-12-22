@@ -57,7 +57,7 @@ so on) are Roz's.
 |---|---|
 | `n` | Cycle number in this run, from 0. |
 | `mt`, `run` | Mission time (s; it doesn't advance while paused) and whether the mission was running (not paused) this cycle. |
-| `nav` | What the robot is doing: the goal on top of the goal engine's stack, with its phase (`Touch (creeping)`), or `Paused`, `Finished`, `Idle`. The timeline's navigator lane shows it. |
+| `nav` | What the robot is doing: the goal on top of the goal engine's stack, with its phase (`Touch (creeping)`), or `By hand` (a person is driving by RC), `Paused`, `Finished`, `Idle`. The timeline's navigator lane shows it. |
 | `dec` | The reflex in control this cycle (`far avoid`, `bumper`, ...), or null when the navigator is in control. |
 | `spd`, `hdg`, `why` | The final command: speed (m/s), heading to hold (compass), and its reason. |
 | `heading`, `pos`, `sigma` | The pose estimate: heading, `[x, y]` (mm, in the header's `frame`), and its 1-sigma position error (mm). |
@@ -68,6 +68,7 @@ so on) are Roz's.
 | `det` | Detections: `[kind, bearing, mm, confidence]`. |
 | `gps` | A new GPS fix this cycle: `{t, lat, lon, sats, quality, hdop, speed, course}`. |
 | `volts` | Battery volts, when read. |
+| `thr`, `str`, `rc_thr`, `rc_str` | Crawler: what the speed controller and the steering servo were sent, and the RC transmitter's sticks, in percent (-100..100; null: no pulse, or the transmitter isn't heard). |
 | `true`, `bump` | Simulated runs only: the true pose `[x, y, heading]` (mm, degrees), and `true` if the body hit something since the last cycle (pressing gently on a cone, which is how a cone is touched, isn't a hit; knocking one over is). |
 | `out` | The brain's record (the goal stack, intents, events): what replay compares. |
 

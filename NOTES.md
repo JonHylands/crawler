@@ -418,7 +418,7 @@ needs real driving (Crawler isn't drivable yet).
     2 to 3 inches from it, to get them up and over. More than about 10 degrees off vertical, it should
     just climb it. So `obstacle_step` stays at 10 cm for now. Once it's together: drive ledges of known
     heights by RC with the log running, see what the pitch, encoder and throttle do, then set the limits
-    (needed first: RC driving isn't logged now, only missions are, and the RC throttle isn't in the log)
+    (**Record RC**, under Tests, logs RC driving with the throttle; built 2026-12-22, sim only so far)
     and build the blip as a climbing move (the rear tyres' distance from the ledge comes from the encoder).
   - Benched: spotting **drops**. Kerbs don't matter; only a big one (a bank, a wall's edge) would, and
     those aren't seen at all, so keep it away from them. Ledges under about 20 cm

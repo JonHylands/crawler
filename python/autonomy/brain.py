@@ -45,6 +45,8 @@ class Brain:
         snapshot = self.perceive(sensors)
         if not run:
             return Intent.stop('paused'), {'paused': True, 'layer': None}
+        if self.mission.by_hand:
+            return Intent.stop('driven by hand'), {'by_hand': True, 'layer': None}
         out = self.engine.tick(snapshot, mission_time)
         ctx = Context(snapshot, mission_time, self.engine)
         exclusions = self.engine.exclusions() if not out.finished else []

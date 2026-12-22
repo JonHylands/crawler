@@ -34,6 +34,7 @@ PROFILE = RobotProfile(
     stop_range=0.08,
     rear_stop_range=0.25,
     stall_seconds=2.5,
+    top_speed=4.0,
     # Cautious, to be raised by testing: the chassis alone climbs 60 and sidehills at 45 (Jon).
     max_climb=30.0,
     max_lean=20.0,

@@ -28,6 +28,11 @@ WEB_STATES = {'MISSION-STARTED': ct.URC_STATE_PAUSED, 'MISSION-ENDED': ct.URC_ST
               'SHUTDOWN': ct.URC_STATE_IDLE}
 
 
+def pulse_percent(us):
+    """A servo pulse (us) as -100..100, or None for no pulse."""
+    return round((us - 1500) / 5.0, 1) if us else None
+
+
 class CrawlerPlatform(Platform):
 
     profile = PROFILE
@@ -85,7 +90,7 @@ class CrawlerPlatform(Platform):
         fix = self.gps.poll() if self.gps is not None else None
         yaw = wrap360(self.c.imu_yaw_sign * state.yaw) if state.flag(ct.FLAG_IMU_OK) else None
         return Sensors(t, mode, yaw, pitch, roll, self.odometer, self.speed,
-                       ranges + sectors, detections, fix, state.voltage or None, self.motion.steer_fraction())
+                       ranges + sectors, detections, fix, state.voltage or None, self.steering(state))
 
     def update_odometry(self, state):
         if self.last_encoder is not None:
@@ -115,7 +120,22 @@ class CrawlerPlatform(Platform):
                                          round(forward - c.rear_behind, 4)))
         return readings
 
+    def steering(self, state):
+        """-1..1, + right: what was asked for, or by RC what the servo was sent."""
+        if state.mode != ct.MODE_RC:
+            return self.motion.steer_fraction()
+        percent = pulse_percent(state.steering_out_us)
+        return 0.0 if percent is None else self.c.steering_sign * percent / 100.0
+
     # -- driving --
+
+    def drive_by_hand(self):
+        """The STM32 passes the receiver through only when no mission is on, so turn the URC's "go"
+        into that. Never its "paused": a pause must stop the robot whoever is driving."""
+        state = self.last_state
+        if state.urc_state == ct.URC_STATE_GO:
+            self.board.urc_event(ct.URC_STATE_IDLE)
+        return state.flag(ct.FLAG_RC_SIGNAL)
 
     def command(self, intent, sensors, heading=None):
         """heading: the estimated heading the intent's heading is relative to (the IMU's if None)."""
@@ -202,5 +222,14 @@ class CrawlerPlatform(Platform):
             header['sim'] = self.sim_log.header()
         return header
 
+    def log_lanes(self):
+        return [{'key': 'thr', 'title': 'throttle %', 'lo': -100, 'hi': 100, 'zero': True}]
+
     def log_cycle(self):
-        return self.sim_log.cycle() if self.sim_log is not None else {}
+        """What the ESC and the servo were sent, and the RC sticks (null: not heard), in percent."""
+        s = self.last_state
+        record = {'thr': pulse_percent(s.throttle_out_us), 'str': pulse_percent(s.steering_out_us),
+                  'rc_thr': pulse_percent(s.rc_throttle_us), 'rc_str': pulse_percent(s.rc_steering_us)}
+        if self.sim_log is not None:
+            record.update(self.sim_log.cycle())
+        return record

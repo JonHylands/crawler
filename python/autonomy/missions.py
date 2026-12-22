@@ -14,7 +14,8 @@ Mission files are JSON:
                {"name": "F", "x": 30.0, "y": -4.0, "role": "final"}],
      "geofence": [[x, y], ...]}               # optional, world metres
 
-Types: robomagellan, waypoints, out-and-back, drive (a straight test run).
+Types: robomagellan, waypoints, out-and-back, drive (a straight test run),
+by-hand (records a person driving).
 x and y are metres east and north of the start (or of origin, if given).
 """
 
@@ -51,6 +52,7 @@ class Objective:
 class Mission:
     name = 'Mission'
     kind = 'mission'
+    by_hand = False               # a person drives: no goals, no reflexes (ByHand)
     MAX_ATTEMPTS = 2
 
     def __init__(self, name=None, objectives=(), time_limit=None, geofence=None, frame=None,
@@ -308,7 +310,15 @@ class DriveTest(Mission):
         return GoDistance(self.dist)
 
 
-MISSION_TYPES = {'robomagellan': RoboMagellan, 'waypoints': Waypoints, 'out-and-back': OutAndBack,
+class ByHand(Mission):
+    """A person drives with the robot's own remote control; the robot only watches and logs. The
+    URC starts and pauses it like any mission, and pausing still stops the robot."""
+
+    kind = 'by-hand'
+    by_hand = True
+
+
+MISSION_TYPES = {'by-hand': ByHand, 'robomagellan': RoboMagellan, 'waypoints': Waypoints, 'out-and-back': OutAndBack,
                  'drive': DriveTest}
 
 

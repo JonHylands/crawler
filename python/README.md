@@ -96,6 +96,17 @@ A web URC's packets never pass through the STM32, so the Pi writes its mission s
 `URC_EVENT` register instead. The rules are in `stm32f405/safety.py`, and
 `tests/test_firmware.py` checks them against the real firmware.
 
+## Recording RC driving
+
+**Record RC** (under Tests) logs a person driving with the RC transmitter: the throttle and steering
+as sent, pitch and roll, the encoder, the ranges, the camera's depth sectors and the GPS, 20 times a
+second. It opens paused, with RC cut off. Tap to go, then drive; a pause stops the robot, as in any
+mission. A phone that goes to sleep stops neither the driving nor the log. Use the run viewer's Mark
+button to say what's what ("10 cm ledge"), and read the run there afterwards.
+
+On a short drive the map can come out turned: the robot only learns which way north is from the GPS,
+after some metres. The distance, throttle and tilt don't depend on it.
+
 ## Before the first run on the robot
 
 `crawler/config.py` marks every guessed value **GUESS**. To measure them:

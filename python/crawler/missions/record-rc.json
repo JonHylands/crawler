@@ -1,0 +1,6 @@
+{
+  "name": "Record RC",
+  "type": "by-hand",
+  "_comment": "Drive with the RC transmitter while the robot logs it: throttle, steering, tilt, encoder, ranges and GPS. For ledges, hills, and the encoder and tipping tests.",
+  "sim_world": "open"
+}

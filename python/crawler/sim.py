@@ -321,9 +321,12 @@ class SimEncoder:
 
 
 class SimDecoder:
-    """The RC receiver: no transmitter switched on."""
+    """A channel of the RC receiver. pulse_us 0: no transmitter switched on."""
+    def __init__(self):
+        self.pulse_us = 0
+
     def signal(self):
-        return 0
+        return self.pulse_us
 
 
 class SimServo:
@@ -672,6 +675,7 @@ class SimCrawler:
         urc = fw.module('urc_link').URCLink(4)
         device = fw.module('bus_device').BusDevice(1, urc)
         self.steering_servo, self.motor_servo = SimServo(), SimServo()
+        self.rc_steering, self.rc_throttle = SimDecoder(), SimDecoder()
         p, c, r = self.physics, self.course, self.rng
         self.imu = SimIMU(p, r, config.imu_yaw_sign)
         # The VL6180X sees about 25 degrees, and reads what the real one read on the bench.
@@ -679,7 +683,7 @@ class SimCrawler:
         back = [SimRange(p, c, r, b, forward - REAR_BEHIND, 1.3, 0xFFFF, 8, 20)
                 for b, forward in zip(config.rear_bearings, config.rear_offsets)]
         self.board = fw.module('crawler_board').CrawlerBoard(
-            urc, device, SimEncoder(p, config.counts_per_metre, config.encoder_sign), SimDecoder(), SimDecoder(),
+            urc, device, SimEncoder(p, config.counts_per_metre, config.encoder_sign), self.rc_steering, self.rc_throttle,
             self.steering_servo, self.motor_servo, self.imu, front, back, read_battery=lambda: 74)
         self.serial = FirmwareSerial(fw.uart(1), self.board)
         frame = LocalFrame(*SIM_ORIGIN)

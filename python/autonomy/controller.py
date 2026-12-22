@@ -92,6 +92,7 @@ class Controller:
             self.listening = True
         self.range_info = None             # this mission's range sensors (the cycle log's header)
         self.mission_ticks = 0
+        self.remote_heard = True           # a by-hand mission: is the person's remote control heard?
         self.last_record = None
         self.finished_result = None
         self.shutdown_requested = False
@@ -111,9 +112,10 @@ class Controller:
         self.platform.send_urc(packet)
 
     def check_link(self, now):
-        """Pause a running mission whose URC has gone quiet (LINK_S)."""
+        """Pause a running mission whose URC has gone quiet (LINK_S). Not a by-hand one: the person
+        driving has the remote, and a phone in a pocket goes to sleep."""
         urc = self.control.controller
-        if self.brain is None or self.paused or urc not in self.hello_from:
+        if self.brain is None or self.paused or urc not in self.hello_from or self.brain.mission.by_hand:
             return
         quiet = now - self.control.heard.get(urc, now)
         if quiet <= self.LINK_S:
@@ -189,7 +191,7 @@ class Controller:
                       'mission': name, 'cat': entry.get('cat') or cat, 'summary': mission.summary(),
                       'definition': entry.get('definition'), 'profile': vars(self.profile),
                       'cycle_ms': int(round(self.TICK_S * 1000)), 'frame': 'enu',
-                      'body': cyclelog.default_body(self.profile), 'lanes': cyclelog.default_lanes(self.profile)}
+                      'body': cyclelog.default_body(self.profile), 'lanes': cyclelog.default_lanes(self.profile, mission.by_hand) + self.platform.log_lanes()}
             header.update(self.platform.log_header())
             header.update(self.run_info(header))
             self.cycle_log = cyclelog.CycleLog(path, header, live=self.live)
@@ -270,6 +272,8 @@ class Controller:
         readings = cyclelog.sensors_record(sensors, self.range_info)
         sensors = cyclelog.sensors_from_record(readings, self.range_info)
         intent, record = self.brain.tick(sensors, self.mission_time, run=running)
+        if running and self.brain.mission.by_hand:
+            self.remote_heard = self.platform.drive_by_hand()
         self.platform.command(intent, sensors, self.brain.snapshot.pose.heading)
         self.last_record = record
         self.ticks += 1
@@ -303,7 +307,7 @@ class Controller:
         s = self.brain.snapshot
         stack = record.get('stack') or []
         top = stack[-1] if stack else None
-        nav = ('Paused' if record.get('paused') else 'Finished' if record.get('finished') else
+        nav = ('Paused' if record.get('paused') else 'By hand' if record.get('by_hand') else 'Finished' if record.get('finished') else
                top['name'] + (' (' + top['phase'] + ')' if top.get('phase') else '') if top else 'Idle')
         layer = record.get('layer')
         final = record.get('final') or {}
@@ -338,6 +342,7 @@ class Controller:
         t['nav'] = (top.get('nav') or top.get('phase') or '')[:20] if top else ''
         layer = record.get('layer')
         t['state'] = ('PAUSED' if record.get('paused') else
+                      ('BY HAND' if self.remote_heard else 'NO RC SIGNAL') if record.get('by_hand') else
                       'DONE' if record.get('finished') else
                       layer.upper() if layer and layer != 'navigator' else
                       (top['name'] if top else 'IDLE'))[:24]

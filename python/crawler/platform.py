@@ -202,6 +202,14 @@ class CrawlerPlatform(Platform):
         if self.web is not None:
             self.web.send(packet)
 
+    def start_recording(self, base, run_id):
+        if hasattr(self.perception, 'start_recording'):
+            self.perception.start_recording(base + '.oak', run_id)
+
+    def stop_recording(self):
+        if hasattr(self.perception, 'stop_recording'):
+            self.perception.stop_recording()
+
     def close(self):
         self.stop()
         for part in (self.gps, self.perception):

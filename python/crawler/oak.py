@@ -21,8 +21,10 @@ degrees) into it, which makes cones look thinner than the detector learned them.
 real field of view comes from the camera's calibration, and the platform gives it to the world
 model, so a cone out of the detector's view isn't counted as missing.
 
-Only metadata comes back over USB (the depth grid's 135 positions and the cone boxes), never an
-image: the pipeline runs on the camera, so a Pi keeps up at 20-30 Hz with CPU to spare.
+Only metadata comes back over USB for driving (the depth grid's 135 positions and the cone boxes):
+the pipeline runs on the camera, so a Pi keeps up at 20-30 Hz with CPU to spare. With record=True the
+camera also sends its 1080p colour video, H.264 encoded on the camera (1 MB/s), and ten 640 x 360
+depth pictures a second (5 MB/s), and start_recording files them (autonomy/recording.py).
 
 The pure arithmetic (boxes to bearings and ranges; depth grid to sectors) is perception.py, and
 tested there. This file needs the camera.
@@ -32,7 +34,11 @@ import json
 import math
 import multiprocessing as mp
 import os
+import queue
+import signal
 import time
+
+from autonomy.log import log
 
 from .perception import Perception, cone_detections, depth_sectors
 
@@ -41,6 +47,8 @@ ROWS = 9
 MODEL_DIR = os.path.expanduser('~/crawler-models/coneslayer')
 MODEL_URL = 'https://raw.githubusercontent.com/mkrupczak3/Coneslayer/main/'
 MODEL_FILES = ('coneslayer_openvino_2022.1_6shave.blob', 'coneslayer.json')
+DEPTH_WIDTH, DEPTH_HEIGHT, DEPTH_FPS = 640, 360, 10      # the recorded depth pictures
+VIDEO_KBPS = 8000                               # 60 MB a minute
 NOMINAL_HFOV = {'crop': 39.0, 'full': 69.0}     # if the calibration can't be read
 
 
@@ -72,9 +80,8 @@ def load_model_config(json_path):
             'labels': config.get('mappings', {}).get('labels', [])}
 
 
-def _camera_process(conn, settings):
-    import depthai as dai
-    model = settings.get('model')
+def build_pipeline(dai, settings):
+    model, record = settings.get('model'), settings.get('record')
     pipeline = dai.Pipeline()
 
     left = pipeline.create(dai.node.MonoCamera)
@@ -88,6 +95,8 @@ def _camera_process(conn, settings):
     stereo.setLeftRightCheck(True)
     stereo.setExtendedDisparity(True)
     stereo.setDepthAlign(dai.CameraBoardSocket.RGB)
+    if record:
+        stereo.setOutputSize(DEPTH_WIDTH, DEPTH_HEIGHT)      # (else the colour frame's: 4 MB a picture)
     left.out.link(stereo.left)
     right.out.link(stereo.right)
 
@@ -105,15 +114,32 @@ def _camera_process(conn, settings):
     slc_out.setStreamName('slc')
     slc.out.link(slc_out.input)
 
-    if model is not None:
+    if model is not None or record:
         colour = pipeline.create(dai.node.ColorCamera)
         colour.setBoardSocket(dai.CameraBoardSocket.RGB)
         colour.setResolution(dai.ColorCameraProperties.SensorResolution.THE_1080_P)
+        colour.setFps(settings.get('fps', 20))
+    if record:
+        encoder = pipeline.create(dai.node.VideoEncoder)
+        encoder.setDefaultProfilePreset(settings.get('fps', 20), dai.VideoEncoderProperties.Profile.H264_MAIN)
+        encoder.setKeyframeFrequency(settings.get('fps', 20))        # one a second: a recording starts on one
+        encoder.setNumBFrames(0)                                     # frames come in the order they're shown
+        encoder.setBitrateKbps(VIDEO_KBPS)
+        colour.video.link(encoder.input)
+        video_out = pipeline.create(dai.node.XLinkOut)
+        video_out.setStreamName('video')
+        encoder.bitstream.link(video_out.input)
+        depth_out = pipeline.create(dai.node.XLinkOut)
+        depth_out.setStreamName('depth')
+        depth_out.setFpsLimit(DEPTH_FPS)
+        depth_out.input.setBlocking(False)
+        depth_out.input.setQueueSize(1)
+        stereo.depth.link(depth_out.input)
+    if model is not None:
         colour.setPreviewSize(model['width'], model['height'])
         colour.setPreviewKeepAspectRatio(settings['view'] == 'crop')
         colour.setInterleaved(False)
         colour.setColorOrder(dai.ColorCameraProperties.ColorOrder.BGR)
-        colour.setFps(settings.get('fps', 20))
         net = pipeline.create(dai.node.YoloSpatialDetectionNetwork)
         net.setBlobPath(settings['blob'])
         net.setConfidenceThreshold(min(model['confidence'], settings.get('confidence', 1.0)) * 0.8)
@@ -131,7 +157,34 @@ def _camera_process(conn, settings):
         nn_out = pipeline.create(dai.node.XLinkOut)
         nn_out.setStreamName('nn')
         net.out.link(nn_out.input)
+    return pipeline
 
+
+def _camera_process(conn, settings):
+    import depthai as dai
+    from autonomy.recording import Recorder
+    model, record = settings.get('model'), settings.get('record')
+    pipeline = build_pipeline(dai, settings)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)      # Ctrl-C reaches us too: finish the files first
+    said = queue.SimpleQueue()                        # the recorder's thread mustn't use the pipe
+    recorder = Recorder(log=said.put) if record else None
+    try:
+        _run_camera(dai, conn, settings, pipeline, recorder, said)
+    except (BrokenPipeError, EOFError):
+        pass                                          # the controller's gone
+    finally:
+        if recorder:
+            recorder.close()
+            try:
+                while not said.empty():
+                    conn.send(('log', said.get()))
+            except OSError:
+                pass
+
+
+def _run_camera(dai, conn, settings, pipeline, recorder, said):
+    model, record, parent = settings.get('model'), settings.get('record'), os.getppid()
+    depth_header = {'width': DEPTH_WIDTH, 'height': DEPTH_HEIGHT}
     with dai.Device(pipeline) as device:
         intrinsics = None
         if model is not None:
@@ -155,11 +208,42 @@ def _camera_process(conn, settings):
                 fy = f if settings['view'] == 'crop' else f * (h / w) * (1920 / 1080.0)
                 intrinsics = {'fx': f, 'fy': fy, 'cx': w / 2, 'cy': h / 2, 'width': w, 'height': h,
                               'source': 'nominal ({})'.format(ex)}
+        if record:
+            try:                       # to turn a pixel and its distance back into a place
+                m = device.readCalibration().getCameraIntrinsics(dai.CameraBoardSocket.RGB, DEPTH_WIDTH, DEPTH_HEIGHT)
+                depth_header.update(fx=m[0][0], fy=m[1][1], cx=m[0][2], cy=m[1][2])
+            except Exception as ex:
+                conn.send(('log', 'No calibration for the depth pictures: {}'.format(ex)))
+            video_queue = device.getOutputQueue('video', maxSize=60, blocking=False)
+            depth_queue = device.getOutputQueue('depth', maxSize=4, blocking=False)
         conn.send(('ready', intrinsics))
         slc_queue = device.getOutputQueue('slc', maxSize=2, blocking=False)
         nn_queue = device.getOutputQueue('nn', maxSize=2, blocking=False) if model is not None else None
         while True:
             got = False
+            if os.getppid() != parent:
+                return                         # the controller was killed
+            while not said.empty():
+                conn.send(('log', said.get()))
+            if conn.poll():
+                command = conn.recv()
+                if command[0] == 'quit':
+                    return
+                if recorder and command[0] == 'start':
+                    recorder.start(command[1], {'width': 1920, 'height': 1080}, depth_header, command[2])
+                elif recorder and command[0] == 'stop':
+                    recorder.stop()
+            if record:
+                # Their timestamps are on this computer's monotonic clock, as the cycle log's are.
+                message = video_queue.tryGet()
+                if message is not None:
+                    got = True
+                    recorder.video(message.getTimestamp().total_seconds() * 1000, message.getData().tobytes(),
+                                   message.getSequenceNum())
+                message = depth_queue.tryGet()
+                if message is not None:
+                    got = True
+                    recorder.depth(message.getTimestamp().total_seconds() * 1000, message.getData().tobytes())
             message = slc_queue.tryGet()
             if message is not None:
                 got = True
@@ -189,13 +273,15 @@ class OAKPerception(Perception):
     STALE_S = 0.5
 
     def __init__(self, camera_height=0.30, tilt=-8.0, step=0.10, max_slope=30.0, y_down=False, view='crop', cones=True,
-                 model_dir=MODEL_DIR, cone_height=0.46, min_confidence=None, fps=20, ready_timeout=20.0):
+                 model_dir=MODEL_DIR, cone_height=0.46, min_confidence=None, fps=20, ready_timeout=20.0,
+                 record=False):
         self.camera_height = camera_height
         self.step, self.max_slope = step, max_slope      # perception.depth_sectors
         self.tilt = tilt
         self.y_down = y_down
         self.cone_height = cone_height
-        settings = {'view': view, 'fps': fps}
+        settings = {'view': view, 'fps': fps, 'record': record}
+        self.record = record
         self.model = None
         if cones:
             blob, json_path = model_paths(model_dir)
@@ -205,17 +291,20 @@ class OAKPerception(Perception):
             settings.update(model=self.model, blob=blob)
         self.min_confidence = min_confidence if min_confidence is not None else (
             self.model['confidence'] if self.model else 1.0)
-        self.parent, child = mp.Pipe(duplex=False)
+        self.parent, child = mp.Pipe()
         self.process = mp.Process(target=_camera_process, args=(child, settings), name='oak', daemon=True)
         self.process.start()
         self.intrinsics = None
         self.depth = None
         self.cones = None
-        if self.parent.poll(ready_timeout):
+        give_up = time.monotonic() + ready_timeout
+        while self.parent.poll(max(0.0, give_up - time.monotonic())):
             message = self.parent.recv()
             if message[0] == 'ready':
                 self.intrinsics = message[1]
-        elif not self.process.is_alive():
+                return
+            self._message(message)
+        if not self.process.is_alive():
             raise RuntimeError('the OAK-D process stopped (is the camera plugged in?)')
 
     @property
@@ -228,13 +317,25 @@ class OAKPerception(Perception):
 
     def _drain(self):
         while self.parent.poll():
-            message = self.parent.recv()
-            if message[0] == 'depth':
-                self.depth = message[1:]
-            elif message[0] == 'cones':
-                self.cones = message[1:]
-            elif message[0] == 'ready':
-                self.intrinsics = message[1]
+            self._message(self.parent.recv())
+
+    def _message(self, message):
+        if message[0] == 'depth':
+            self.depth = message[1:]
+        elif message[0] == 'cones':
+            self.cones = message[1:]
+        elif message[0] == 'ready':
+            self.intrinsics = message[1]
+        elif message[0] == 'log':
+            log(message[1], 'Camera')
+
+    def start_recording(self, base, run_id):
+        if self.record:
+            self.parent.send(('start', base, {'camera': 'oak', 'run': run_id}))
+
+    def stop_recording(self):
+        if self.record:
+            self.parent.send(('stop',))
 
     def read(self, t, pitch=0.0, roll=0.0):
         self._drain()
@@ -254,6 +355,12 @@ class OAKPerception(Perception):
         return detections, sectors
 
     def close(self):
+        try:
+            self.parent.send(('quit',))        # it finishes the files first
+            self.process.join(12.0)
+            self._drain()
+        except (OSError, EOFError):
+            pass
         self.process.terminate()
 
 

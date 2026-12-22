@@ -7,6 +7,10 @@ network (the shared WiFi, or the Pi's own access point outdoors) opens
     GET  /runs/<id>.jsonl           one run's cycle log (the viewer opens it: ?file=runs/<id>.jsonl)
     GET  /notes?run=<id>            a run's notes (runinfo.py), {} if none
     POST /notes?run=<id>            merge a JSON object into them (null removes a key)
+    GET  /clips?run=<id>            the camera clips that show a run (recording.clips_of)
+    GET  /videos/<file>             one of them (with byte ranges, so the viewer can seek)
+    GET  /depth?clip=<base>&ms=<n>  the depth picture nearest that time on the log's clock: 16-bit mm,
+                                    its size and time in X-Depth-Width, -Height and -Ms
     POST /mark                      a mark ("look here") in the running log; the body, if any, its text
 
 and follows the run as it happens. A viewer that connects mid-run gets the run so far first, then
@@ -23,6 +27,8 @@ a desktop and a receiver relays the Pi's stream. Here the robot serves the viewe
     hub = LiveHub()
     serve_live(hub, '0.0.0.0', 8765)
     Controller(..., live=hub)
+
+To look at runs copied off the robot, with their clips: python3 -m autonomy.live LOG_DIR
 """
 
 import collections
@@ -30,11 +36,13 @@ import http.server
 import json
 import os
 import queue
+import re
 import threading
 import time
 import urllib.parse
 
-from . import runinfo
+from . import recording, runinfo
+from .urc_web import quiet_errors as _quiet
 
 VIEWER_PATH = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'viewer', 'timeline.html'))
 DEFAULT_PORT = 8765
@@ -132,6 +140,9 @@ MAX_BODY = 16384
 
 
 def make_handler(hub, viewer_path, runs_dir=None):
+    videos_dir = os.path.join(os.path.dirname(os.path.abspath(runs_dir)), 'videos') if runs_dir else None
+    depths = {}                        # path: (its size when read, DepthReader); the newest only
+
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
 
@@ -149,6 +160,15 @@ def make_handler(hub, viewer_path, runs_dir=None):
                 self._run_list()
             elif path.startswith('/runs/') and path.endswith('.jsonl'):
                 self._run_file(path[len('/runs/'):-len('.jsonl')])
+            elif path == '/clips':
+                run_id = self._run_param(url)
+                if run_id is not None:
+                    run = runinfo.read_run(os.path.join(runs_dir, run_id + '.jsonl'))
+                    self._json(200, recording.clips_of(videos_dir, run['header'], run['end']) if run else [])
+            elif path.startswith('/videos/'):
+                self._video(path[len('/videos/'):])
+            elif path == '/depth':
+                self._depth(urllib.parse.parse_qs(url.query))
             elif path == '/notes':
                 run_id = self._run_param(url)
                 if run_id is not None:
@@ -251,6 +271,81 @@ def make_handler(hub, viewer_path, runs_dir=None):
                     self.wfile.write(chunk)
                     left -= len(chunk)
 
+        def _video(self, name):
+            """A video, or the part of it a Range header asks for."""
+            path = os.path.join(videos_dir or '', name)
+            if (videos_dir is None or os.path.basename(name) != name or not name.endswith(recording.VIDEO_EXTENSIONS)
+                    or not os.path.isfile(path)):
+                self.send_error(404)
+                return
+            size = os.path.getsize(path)
+            first, last, status = 0, size - 1, 200
+            wanted = re.match(r'bytes=(\d*)-(\d*)$', self.headers.get('Range') or '')
+            if wanted and (wanted.group(1) or wanted.group(2)):
+                status = 206
+                if wanted.group(1):
+                    first = int(wanted.group(1))
+                    last = min(size - 1, int(wanted.group(2))) if wanted.group(2) else size - 1
+                else:
+                    first = max(0, size - int(wanted.group(2)))
+                if first > last:
+                    self.send_response(416)
+                    self.send_header('Content-Range', 'bytes */{}'.format(size))
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+            self.send_response(status)
+            self.send_header('Content-Type', 'video/mp4' if name.endswith('.mp4') else 'video/webm')
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Content-Length', str(last - first + 1))
+            if status == 206:
+                self.send_header('Content-Range', 'bytes {}-{}/{}'.format(first, last, size))
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            try:
+                with open(path, 'rb') as f:
+                    f.seek(first)
+                    left = last - first + 1
+                    while left > 0:
+                        chunk = f.read(min(262144, left))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+            except OSError:
+                self.close_connection = True         # the viewer moved on (seeking does that)
+
+        def _depth(self, query):
+            name = (query.get('clip') or [''])[0] + '.depth'
+            path = os.path.join(videos_dir or '', name)
+            try:
+                ms = float((query.get('ms') or ['0'])[0])
+                if videos_dir is None or os.path.basename(name) != name:
+                    raise OSError(name)
+                size = os.path.getsize(path)
+                known = depths.get(path)
+                if known is None or known[0] != size:
+                    known = (size, recording.DepthReader(path))
+                    depths.clear()
+                    depths[path] = known
+                found = known[1].at(ms)
+            except (OSError, ValueError):
+                found = None
+            if found is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Length', str(len(found[1])))
+            self.send_header('X-Depth-Width', str(known[1].header['width']))
+            self.send_header('X-Depth-Height', str(known[1].header['height']))
+            self.send_header('X-Depth-Ms', str(found[0]))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Access-Control-Expose-Headers', 'X-Depth-Width, X-Depth-Height, X-Depth-Ms')
+            self.end_headers()
+            self.wfile.write(found[1])
+
         def _json(self, status, value):
             body = json.dumps(value).encode()
             self.send_response(status)
@@ -314,11 +409,35 @@ def make_handler(hub, viewer_path, runs_dir=None):
     return Handler
 
 
+def quiet_errors(request, client_address):
+    _quiet(None, request, client_address)
+
+
 def serve_live(hub, host='0.0.0.0', port=DEFAULT_PORT, viewer_path=VIEWER_PATH, runs_dir=None):
     """Start the live viewer's web server on background threads. Returns the server
     (server.server_address[1] is the port, if port 0 picked one). runs_dir: where the run logs
     are (<log dir>/runs), for the run list and notes; None: neither."""
     server = http.server.ThreadingHTTPServer((host, port), make_handler(hub, viewer_path, runs_dir))
     server.daemon_threads = True
+    server.handle_error = quiet_errors            # a browser drops connections all the time (seeking a video)
     threading.Thread(target=server.serve_forever, name='live-viewer', daemon=True).start()
     return server
+
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(prog='python3 -m autonomy.live', description='Serve the run viewer for a log folder.')
+    parser.add_argument('log_dir', nargs='?', default='logs')
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--port', type=int, default=DEFAULT_PORT)
+    args = parser.parse_args(argv)
+    server = serve_live(LiveHub(), args.host, args.port, runs_dir=os.path.join(args.log_dir, 'runs'))
+    print('http://localhost:{}/'.format(server.server_address[1]))
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()

@@ -69,7 +69,8 @@ def run_sim(args, catalog):
     web = None
     if args.web:
         from autonomy.urc_web import URCWebServer
-        web = URCWebServer('CRAWLER', lambda p: None, web_dir=args.web_dir, port=args.web_port)
+        web = URCWebServer('CRAWLER', lambda p: None, web_dir=args.web_dir, port=args.web_port,
+                           video_dir=os.path.join(args.log_dir, 'videos'))
         web.start()
         print('Web URC: http://localhost:{}/'.format(args.web_port))
     options = {'cat': cat or 'Courses'}
@@ -122,13 +123,18 @@ def run_robot(args, catalog):
             perception = OAKPerception(camera_height=CONFIG.camera_height, tilt=CONFIG.camera_tilt,
                                        step=CONFIG.obstacle_step, max_slope=CONFIG.obstacle_slope,
                                        y_down=CONFIG.camera_y_down, view=CONFIG.camera_view,
-                                       cone_height=CONFIG.cone_height, cones=not args.no_cones)
+                                       cone_height=CONFIG.cone_height, cones=not args.no_cones,
+                                       record=CONFIG.camera_record)
         except Exception as ex:
             log('No OAK-D: {}'.format(ex), 'Crawler')
+    from autonomy.recording import recover
+    videos = os.path.join(args.log_dir, 'videos')
+    for path in recover(videos):
+        log('Finished a recording that was cut short: {}'.format(os.path.basename(path)), 'Crawler')
     web = None
     if args.web_port:
         from autonomy.urc_web import URCWebServer
-        web = URCWebServer('CRAWLER', lambda p: None, web_dir=args.web_dir, port=args.web_port)
+        web = URCWebServer('CRAWLER', lambda p: None, web_dir=args.web_dir, port=args.web_port, video_dir=videos)
         web.start()
     platform = CrawlerPlatform(board, gps, perception, web=web)
     controller = Controller(platform, catalog, log_dir=args.log_dir, check_packets=False,

@@ -94,6 +94,7 @@ class CrawlerConfig:
     camera_tilt: float = 0.0            # level, by its printed mount (Jon): its pitch on the robot (degrees, + up)
     camera_y_down: bool = False         # DepthAI v2 reports y up (python3 -m crawler.oak checks it)
     camera_view: str = 'crop'           # the detector's preview: 'crop' (~40 deg) or 'full' (~69 deg)
+    camera_record: bool = True          # the camera can record video and depth (Record RC does)
     obstacle_step: float = 0.10         # m: a ledge this high is in the way (the chassis can climb more)
     obstacle_slope: float = 33.0        # degrees: ground steeper than this is too. Over max_climb, so noise
                                         # doesn't make an obstacle of a hill it may just climb

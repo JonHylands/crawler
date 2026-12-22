@@ -188,7 +188,7 @@ class Controller:
                     run_id = '{}-{}'.format(base, n)
                 path = os.path.join(self.log_dir, 'runs', run_id + '.jsonl')
             header = {'robot': self.profile.name, 'id': run_id, 'start': time.strftime('%Y-%m-%dT%H:%M:%S'), 'ms': self.ms(),
-                      'mission': name, 'cat': entry.get('cat') or cat, 'summary': mission.summary(),
+                      'wall_ms': int(time.time() * 1000), 'mission': name, 'cat': entry.get('cat') or cat, 'summary': mission.summary(),
                       'definition': entry.get('definition'), 'profile': vars(self.profile),
                       'cycle_ms': int(round(self.TICK_S * 1000)), 'frame': 'enu',
                       'body': cyclelog.default_body(self.profile), 'lanes': cyclelog.default_lanes(self.profile, mission.by_hand) + self.platform.log_lanes()}
@@ -198,6 +198,8 @@ class Controller:
             if not self.listening:
                 text_log.add_listener(self.log_event)
         log('Mission {} started (paused)'.format(name), 'Mission')
+        if self.log_dir and mission.record:
+            self.platform.start_recording(os.path.join(self.log_dir, 'videos', run_id), run_id)
         return True
 
     def run_info(self, header):
@@ -230,6 +232,7 @@ class Controller:
         if self.brain is None:
             return
         log('Mission {} ended: {}'.format(self.mission_name, reason), 'Mission')
+        self.platform.stop_recording()
         if self.cycle_log is not None:
             if not self.listening:
                 text_log.remove_listener(self.log_event)

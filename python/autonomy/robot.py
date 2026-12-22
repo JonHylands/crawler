@@ -79,6 +79,12 @@ class Platform:
         remote control drive. Returns False if the remote isn't heard."""
         return False
 
+    def start_recording(self, base, run_id):
+        """Record the robot's cameras to files called `base` + an extension (recording.py), if it can."""
+
+    def stop_recording(self):
+        pass
+
     # -- the cycle log (cyclelog.py) --
 
     def log_header(self):

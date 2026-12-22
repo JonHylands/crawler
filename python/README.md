@@ -107,6 +107,18 @@ button to say what's what ("10 cm ledge"), and read the run there afterwards.
 On a short drive the map can come out turned: the robot only learns which way north is from the GPS,
 after some metres. The distance, throttle and tilt don't depend on it.
 
+**Video and depth.** Record RC also records the OAK-D: 1080p video and ten full depth pictures a second,
+into `logs/videos` (about 60 MB a minute of video, and probably 60 to 120 of depth). A mission file
+with `"record": true` does the same. The phone can film too: on the run screen, tick AUTO in the
+camera pane (once: in the phone's Chrome, `chrome://flags`, "Insecure origins treated as secure", add
+`http://<the robot>:8080`). Its video goes to the robot after the mission is closed. The run viewer
+plays them all beside the timeline; point at the depth picture for a distance.
+
+To keep the recordings, copy `logs/runs` and `logs/videos` off the robot together. To look at the copy:
+
+    python3 -m autonomy.live LOG_DIR            # then http://localhost:8765/, Robot's runs
+    python3 -m autonomy.recording LOG_DIR       # list the videos, and finish any the power cut short
+
 ## Before the first run on the robot
 
 `crawler/config.py` marks every guessed value **GUESS**. To measure them:
@@ -134,8 +146,8 @@ after some metres. The distance, throttle and tilt don't depend on it.
 ## The OAK-D Lite
 
 Cones come from [ConeSlayer](https://github.com/mkrupczak3/Coneslayer), a YOLOv7-tiny cone
-detector (GPL-3.0) that runs on the camera. The depth grid is the obstacle layer. Only metadata
-crosses the USB, never images, so the Pi's CPU stays free. To get the model, then check the
+detector (GPL-3.0) that runs on the camera. The depth grid is the obstacle layer. For driving, only
+metadata crosses the USB, so the Pi's CPU stays free. To get the model, then check the
 camera:
 
     python3 -m crawler.oak --fetch       # once: ~12 MB to ~/crawler-models/coneslayer/

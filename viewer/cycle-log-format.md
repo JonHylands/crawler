@@ -45,6 +45,7 @@ What the viewer reads, beyond version 1's `ms`, `start` and `mission`:
 | `code` | The code that ran: `{commit, dirty, branch}` from git (`dirty`: there were uncommitted changes). Missing if the code isn't a git checkout. |
 | `clock` | Where the computer's clock came from: `ntp`, `gps`, `phone` (set from the web URC's phone), `unsynced` (a Pi with no network can be far out), `sim`, or null (can't tell). |
 | `experiment` | The experiment the run belongs to, set before the session and kept for later runs: `{id, purpose, set}` (`python/autonomy/runinfo.py`). |
+| `wall_ms` | The computer's clock at the header's `ms` (Unix ms): what matches a phone's video to the run. |
 | `volts_start` | The battery at the first cycle, when the platform reads it. |
 | `config` | The robot's own settings (Crawler: `crawler/config.py`'s `CrawlerConfig`, every field). |
 
@@ -94,6 +95,11 @@ Beside the log, all optional, written after the run (the viewer's notes panel, o
 `verdict` (`good`, `meh`, `bad`), `completed` (true or false), `interventions` (a count), `expect`,
 `setup` and `comment` (text), plus Roz's `test`, `floor`, `measured_mm`, `snags` and `stuck`. The
 robot adds `updated`. `python/autonomy/runinfo.py` checks them.
+
+## Videos: `../videos/`
+
+Camera recordings of runs, each with a `.json` that says when it was filmed, on this log's clock or
+the computer's. See `python/autonomy/recording.py`.
 
 ## `end`: the run finished
 

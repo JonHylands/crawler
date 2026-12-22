@@ -98,9 +98,16 @@ stays on its own controller for now and gets all of this when it moves to the sh
   viewer's figures exactly (checked row by row against the viewer), plus the mission's
   objectives and score, escapes, speed and marks, which the viewer now shows too.
 
+- **Camera recordings (2026-12-22, `autonomy/recording.py`).** Record RC records the OAK-D's own video
+  (1080p H.264, encoded on the camera) and its depth pictures, on the log's clock. The phone's
+  camera pane films too (`logs/videos`), matched by the robot's clock. The viewer plays them beside
+  the run. Tested with made-up video only, not the real camera. To check on it: that the encoder,
+  stereo and cone detector run together at full rate (`python3 -m crawler.oak` first); that the
+  depth sectors are as good now depth is 640 x 360; the Pi's load; and the file sizes.
+
 **Still to build:** the trigger on the small URC (below), with the mode logged in the header and
-trigger releases as events; the Mark button on the phone URC page; setting Crawler's clock from GPS (`clock: gps`); video
-(matching clips to runs, the clapperboard QR code, playing a clip beside the run in the viewer).
+trigger releases as events; the Mark button on the phone URC page; setting Crawler's clock from GPS (`clock: gps`); GoPro video
+(matching its clips to runs, the clapperboard QR code, playing a clip beside the run in the viewer).
 
 **What each run represents: three layers, each holding what it can best know.** Nothing is
 required: a run with no notes still says what it was for.
@@ -143,7 +150,7 @@ is logged as its own event, so the viewer shows which pauses were the operator l
 - **Storage:** a dedicated videos folder in Dropbox (about 1.7 TB free), set to online-only on
   machines with small disks. Not in git. GoPro clips come with low-resolution copies (`.LRV`):
   those could stay synced everywhere for the viewer, and the full files online-only.
-- **Cameras:** a GoPro on Crawler's rollbar, above the OAK-D Lite, for the robot's view; sometimes a
+- **Cameras:** a GoPro (Jon has a Hero 10) on Crawler's rollbar, above the OAK-D Lite, for the robot's view; sometimes a
   phone from outside, for what the GoPro can't see (bumper contact, wheels).
 - **Matching clips to runs, done by a tool after the session,** which writes the links (clip and
   offset) into the run notes. A clip can cover several runs, and a run can have several clips.

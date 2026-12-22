@@ -15,7 +15,7 @@ Mission files are JSON:
      "geofence": [[x, y], ...]}               # optional, world metres
 
 Types: robomagellan, waypoints, out-and-back, drive (a straight test run),
-by-hand (records a person driving).
+by-hand (logs a person driving). "record": true records the cameras too.
 x and y are metres east and north of the start (or of origin, if given).
 """
 
@@ -53,6 +53,7 @@ class Mission:
     name = 'Mission'
     kind = 'mission'
     by_hand = False               # a person drives: no goals, no reflexes (ByHand)
+    record = False                # record the robot's cameras (recording.py); a file's "record" sets it
     MAX_ATTEMPTS = 2
 
     def __init__(self, name=None, objectives=(), time_limit=None, geofence=None, frame=None,
@@ -316,6 +317,7 @@ class ByHand(Mission):
 
     kind = 'by-hand'
     by_hand = True
+    record = True
 
 
 MISSION_TYPES = {'by-hand': ByHand, 'robomagellan': RoboMagellan, 'waypoints': Waypoints, 'out-and-back': OutAndBack,
@@ -343,7 +345,10 @@ def mission_from_dict(d):
         kwargs['dwell'] = d.get('dwell', 5.0)
     if d['type'] == 'drive':
         kwargs['dist'] = d.get('distance', 5.0)
-    return cls(**kwargs)
+    mission = cls(**kwargs)
+    if 'record' in d:
+        mission.record = bool(d['record'])
+    return mission
 
 
 def load_mission(path):

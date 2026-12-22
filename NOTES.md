@@ -36,7 +36,13 @@ the IMU; the front VL6180X.
 
 **To do:**
 - Move the adapter to the Pi, push the code there (`git push robot main`) and repeat the link test.
-- GPS on the Pi: its port and speed are guesses (`/dev/ttyUSB1`, 9600).
+- GPS (Adafruit Ultimate) on the Pi, through its own USB adapter (decided with Jon: nothing wired to
+  the Pi's 40-pin header). Not another CP2102: both of ours have serial number 0001, and Crawler
+  finds the STM32's by that name. An FTDI (its own serial number) or a CH340 (another name), with
+  3.3 V signals. The cable (Molex SPOX): 5V to VIN, GND to GND, RX to the GPS's TX; TX to its RX is
+  optional, as Crawler only listens. It carries power and the STM32's doesn't, so label both. Then
+  set `gps_port` to its `/dev/serial/by-id` name (`/dev/ttyUSB1` and 9600 baud are guesses).
+- One of our two CP2102 adapters has a dead TX (it still receives): marked bad, for bench use only.
 - Touch real cones: calibrate the encoder, then measure the sensor on a cone (orange, curved, and
   leaning away from the bumper), and see how far a touch pushes it.
 - With the encoder 5% out, the park course's robot sometimes tries a decoy six times and misses the

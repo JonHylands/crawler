@@ -27,16 +27,20 @@ the IMU; the front VL6180X.
 
   Each is steady to about 4 mm. From a 20 mm gap out, it reads the gap plus about 9 to 13 mm. Closer
   than about 10 mm it hardly changes, so it can't tell touching from 5 mm away.
-- **Touching a cone (decided with Jon):** don't use the sensor for the contact itself. Creep until it
-  measures a gap of about 50 mm, then drive exactly that far by the encoder. Not built yet: `Touch`
-  (`python/autonomy/goals.py`) still waits for a reading of `touch_range` (15 mm), which this sensor
-  never gives. Its fallback, close and the wheels stopped, does work here.
+- **Touching a cone (decided with Jon, built 2026-12-21, sim only so far):** the sensor isn't used
+  for the contact itself. The robot measures the gap on the way in, and from 50 mm drives it by the
+  encoder plus 10 mm (`Touch` in `python/autonomy/goals.py`; the readings above are
+  `FRONT_READINGS` in `python/crawler/config.py`). The simulated sensor reads the same way. In the
+  park course each claimed touch was within 1 mm, where the old way claimed them 6 to 20 mm short.
+  A cone that slides is pushed 5 to 17 mm, with the encoder up to 5% out.
 
 **To do:**
 - Move the adapter to the Pi, push the code there (`git push robot main`) and repeat the link test.
 - GPS on the Pi: its port and speed are guesses (`/dev/ttyUSB1`, 9600).
-- Build the touch by odometer (above), in the sim first. It needs the encoder calibrated, and the
-  sensor's correction checked on a real cone: orange, curved, and leaning away from the bumper.
+- Touch real cones: calibrate the encoder, then measure the sensor on a cone (orange, curved, and
+  leaning away from the bumper), and see how far a touch pushes it.
+- With the encoder 5% out, the park course's robot sometimes tries a decoy six times and misses the
+  cone near it (1 run in 4 or so; the old touch did it too). It never claims to have touched it.
 - Rear VL53L1X: find or make them. They're the first real test of the C14 and C15 pins.
 - Encoder: magnet back on the motor shaft (it counted both ways in an earlier build), then its sign
   and `counts_per_metre`.

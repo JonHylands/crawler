@@ -110,8 +110,10 @@ A web URC's packets never pass through the STM32, so the Pi writes its mission s
    to turn, and `full_throttle_speed` to the speed at 100 %.
 5. **Sensor positions.** Measure `front_ahead`, `rear_behind` and `camera_ahead` from the
    rear axle, and point the `rear_bearings` sensors where they really aim.
-6. **Bumper contact.** Measure the VL6180X's reading with the bumper just touching a cone,
-   and set `touch_range` to it.
+6. **Touching a cone.** The front VL6180X can't feel contact, so the robot measures the gap from
+   about 50 mm and drives it by the encoder (`touch_from`, `touch_press`). Calibrate the encoder
+   first. Then hold a real cone at known gaps from the bumper (20 to 150 mm), and put the readings
+   in `FRONT_READINGS`.
 7. **Camera.** Set `camera_height` and `camera_tilt`, then run the bring-up check below.
 
 ## The OAK-D Lite

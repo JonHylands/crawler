@@ -24,12 +24,39 @@ PROFILE = RobotProfile(
     camera_min_range=0.45,
     camera_fov=70.0,          # OAK-D Lite colour camera, horizontal (about 69 degrees)
     camera_range=8.0,
-    touch_range=0.015,        # VL6180X bumper reading at contact
+    touch_range=None,         # the VL6180X can't tell touching from 5 mm away (FRONT_READINGS below)...
+    touch_from=0.05,          # ...so measure the gap from here, and drive it by the encoder
+    touch_press=0.01,         # GUESS: this much past the measured contact
+    bumper_min_range=0.015,
     slow_range=1.6,
     stop_range=0.08,
     rear_stop_range=0.25,
     stall_seconds=2.5,
 )
+
+
+# The front VL6180X, 5 mm deep in the bumper: (gap from the bumper, its reading), mm. Measured
+# 2026-12-21 with flat white card. GUESS for a cone, which is orange, curved and leans away.
+FRONT_READINGS = ((0, 22), (5, 22), (10, 27), (20, 31), (50, 62), (100, 113), (150, 159))
+
+
+def front_reading(gap_mm):
+    """What the front sensor reads at a gap from the bumper (for the simulator)."""
+    return _interpolate(FRONT_READINGS, gap_mm)
+
+
+def front_gap(reading_mm):
+    """The gap from the bumper for a front sensor reading: 0 for any too close to tell."""
+    if reading_mm <= FRONT_READINGS[0][1]:
+        return 0.0
+    return _interpolate([(r, g) for g, r in FRONT_READINGS[1:]], reading_mm)
+
+
+def _interpolate(points, x):
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        if x <= x1:
+            break
+    return y0 + (y1 - y0) * (x - x0) / (x1 - x0)        # past the end, on along the last piece
 
 
 @dataclass

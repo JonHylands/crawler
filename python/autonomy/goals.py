@@ -8,7 +8,7 @@ success. Object-specific details are parameters: "search for cone" is the same g
     GoDistance    drive a distance along a heading
     Search        look for an object kind within a region (visits viewpoints)
     Approach      close on a seen object, slowing near it
-    Touch         gentle contact, stopping on the bumper sensor
+    Touch         gentle contact, by the bumper sensor or from it by odometer
     BackOff       reverse away
     GetUnstuck    escalating escapes (a monitor pushes it)
     Wait          dwell
@@ -213,12 +213,27 @@ class Approach(Goal):
 
 
 class Touch(Goal):
-    """Creep at the object until the bumper sensor reads contact, then stop: the cone must
-    not move or fall over."""
+    """Creep at the object until the bumper touches it, then stop: the cone must not move or
+    fall over. How it knows, by what the robot's profile says its bumper sensor can do:
+
+    - `touch_range`: the sensor reads this or less on contact.
+    - `touch_from`: the sensor can't tell touching from nearly touching, but measures well a
+      little further off. So measure the gap on the way in, and from `touch_from` drive the rest
+      by odometer (closing), plus `touch_press`. Too few readings by then: stop and take more
+      (measuring).
+
+    Either way, up against something close with the wheels stopped is contact too."""
 
     name = 'Touch'
-    normal = frozenset({'stopped'})     # pressed against the cone isn't being stuck
+    normal = frozenset({'stopped'})     # pressed against the cone, or measuring, isn't being stuck
     budget_s = 25.0
+
+    PRESSED_RANGE = 0.06      # m: the bumper this close and the wheels stopped is contact too
+    PRESSED_S = 0.6
+    START_S = 1.0             # s: time to get moving, before stopped wheels mean anything
+    EDGE_S = 0.01             # s: off the tick's edge, so a replay's rounded times decide the same
+    GAP_READINGS = 5          # the gap is the median of at least this many
+    LOST_READINGS = 6         # this many ticks in a row with nothing there: it's gone
 
     def __init__(self, object_id, kind='cone', max_creep=1.6):
         super().__init__()
@@ -230,6 +245,10 @@ class Touch(Goal):
     def on_start(self, ctx):
         self.touched = False
         self.pressed_since = None
+        self.driving_since = ctx.now
+        self.contacts = []          # where each reading puts the contact, on the odometer
+        self.contact_at = None      # the odometer at contact, once closing
+        self.unseen = 0
         self.start_odometer = ctx.snapshot.sensors.odometer
         obj = self.target(ctx)
         heading = ctx.pose.bearing_to(obj.x, obj.y) if obj else ctx.pose.heading
@@ -242,32 +261,63 @@ class Touch(Goal):
                 return obj
         return None
 
-    PRESSED_RANGE = 0.06      # m: the bumper this close and the wheels stopped is contact too
-    PRESSED_S = 0.6
-
     def contact(self, ctx):
-        close = None
-        for reading in ctx.snapshot.ranges('bumper'):
-            if reading.range is not None:
-                if reading.range <= ctx.profile.touch_range:
-                    return reading.range
-                if reading.range <= self.PRESSED_RANGE:
-                    close = reading.range
+        """Why it's touching now, or None."""
+        p = ctx.profile
+        gaps = [r.range for r in ctx.snapshot.ranges('bumper') if r.range is not None]
+        gap = min(gaps) if gaps else None
+        if gap is not None and p.touch_range is not None and gap <= p.touch_range:
+            return 'bumper contact'
+        if p.touch_from is not None and self.measure(ctx, gap):
+            return 'contact, by odometer'
         # Up against it: the bumper reads close and the wheels have stopped while creeping.
-        if close is not None and abs(ctx.snapshot.sensors.speed) < 0.02:
+        close = self.PRESSED_RANGE if p.touch_from is None else p.bumper_min_range + 0.01
+        if (gap is not None and gap <= close and abs(ctx.snapshot.sensors.speed) < 0.02
+                and self.phase != 'measuring' and ctx.now - self.driving_since >= self.START_S - self.EDGE_S):
             if self.pressed_since is None:
                 self.pressed_since = ctx.now
-            elif ctx.now - self.pressed_since >= self.PRESSED_S:
-                return close
+            elif ctx.now - self.pressed_since >= self.PRESSED_S - self.EDGE_S:
+                return 'bumper contact, stopped against it'
         else:
             self.pressed_since = None
         return None
 
+    def measure(self, ctx, gap):
+        """Follow the gap in. True once the odometer says the bumper has reached the object."""
+        p, odometer = ctx.profile, ctx.snapshot.sensors.odometer
+        self.unseen = self.unseen + 1 if gap is None else 0
+        if self.unseen >= self.LOST_READINGS and (self.contacts or self.contact_at is not None):
+            self.contacts, self.contact_at = [], None       # moved, or never there: look again
+            self.go(ctx, 'creeping')
+            return False
+        if self.phase == 'closing':
+            return odometer >= self.contact_at and self.unseen == 0
+        if gap is None:
+            return False
+        if p.bumper_min_range <= gap <= 2 * p.touch_from:
+            self.contacts.append(odometer + gap)
+        if gap > p.touch_from:
+            return False
+        if len(self.contacts) >= self.GAP_READINGS:
+            self.contact_at = sorted(self.contacts)[len(self.contacts) // 2] + p.touch_press
+            self.go(ctx, 'closing')
+        elif gap < p.bumper_min_range:
+            self.contact_at = odometer + p.bumper_min_range + p.touch_press     # the most it can be
+            self.go(ctx, 'closing')
+        elif self.phase != 'measuring':
+            self.set_phase('measuring')
+        return False
+
+    def go(self, ctx, phase):
+        if self.phase == 'measuring':
+            self.driving_since = ctx.now
+        self.set_phase(phase)
+
     def succeeded(self, ctx):
-        if self.contact(ctx) is not None:
+        reason = self.contact(ctx)
+        if reason is not None:
             self.touched = True
-            return 'bumper contact'
-        return None
+        return reason
 
     def step(self, ctx):
         if abs(ctx.snapshot.sensors.odometer - self.start_odometer) > self.max_creep:
@@ -275,6 +325,8 @@ class Touch(Goal):
         obj = self.target(ctx)
         if obj is not None and ctx.pose.distance_to(obj.x, obj.y) > 0.4:
             self.navigator.heading = ctx.pose.bearing_to(obj.x, obj.y)   # keep aiming while it's seen
+        if self.phase == 'measuring':
+            return Intent(0.0, self.navigator.heading, None, 'measuring the gap')
         return self.navigator.step(ctx)
 
     def exclusions(self, ctx):

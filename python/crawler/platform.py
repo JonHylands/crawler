@@ -16,7 +16,7 @@ from autonomy.robot import Platform
 from autonomy.world import Sensors, RangeReading
 
 from . import control_table as ct
-from .config import PROFILE, CONFIG
+from .config import PROFILE, CONFIG, front_gap
 from .motion import AckermannModel
 from .stm32 import encoder_delta
 
@@ -101,7 +101,8 @@ class CrawlerPlatform(Platform):
         readings = []
         front = state.front_mm / 1000.0
         valid = state.flag(ct.FLAG_FRONT_RANGE_OK) and state.front_mm != ct.NO_RANGE and front < c.front_max_m
-        readings.append(RangeReading('front', 0.0, front if valid else None, c.front_max_m, 25.0, 'bumper',
+        # Whole mm, as the cycle log keeps it: a replay must see what the brain saw.
+        readings.append(RangeReading('front', 0.0, round(front_gap(state.front_mm)) / 1000.0 if valid else None, c.front_max_m, 25.0, 'bumper',
                                      self.c.front_ahead))
         names = ('back left', 'back', 'back right')
         for name, bearing, mm in zip(names, c.rear_bearings, state.back_mm):

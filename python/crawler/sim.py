@@ -34,7 +34,7 @@ from autonomy.world import GPSFix, Detection, RangeReading
 from autonomy import log as text_log
 from autonomy.log import log
 
-from .config import CONFIG, PROFILE
+from .config import CONFIG, PROFILE, front_reading
 from .firmware import Firmware, SimClock
 from .bioloid import BioloidMaster
 from .stm32 import STM32Board
@@ -328,7 +328,8 @@ class SimIMU:
 
 
 class SimRange:
-    def __init__(self, physics, course, rng, bearing, ahead, max_m, out_of_range_mm, noise_mm, cone_fov=0.0):
+    def __init__(self, physics, course, rng, bearing, ahead, max_m, out_of_range_mm, noise_mm, cone_fov=0.0,
+                 reading=lambda mm: mm):
         self.p = physics
         self.course = course
         self.rng = rng
@@ -338,6 +339,7 @@ class SimRange:
         self.out_of_range_mm = out_of_range_mm
         self.noise_mm = noise_mm
         self.cone_fov = cone_fov
+        self.reading = reading          # true distance (mm) -> what this sensor says
         self.distance = None
         self.working = True
 
@@ -351,7 +353,7 @@ class SimRange:
         if best is None:
             self.distance = self.out_of_range_mm
         else:
-            self.distance = max(0, int(round(best * 1000 + self.rng.gauss(0, self.noise_mm))))
+            self.distance = max(0, int(round(self.reading(best * 1000) + self.rng.gauss(0, self.noise_mm))))
 
     def age_ms(self):
         return 10
@@ -570,7 +572,8 @@ class SimCrawler:
         self.steering_servo, self.motor_servo = SimServo(), SimServo()
         p, c, r = self.physics, self.course, self.rng
         self.imu = SimIMU(p, r, config.imu_yaw_sign)
-        front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 3, 25.0)   # the VL6180X sees about 25 degrees
+        # The VL6180X sees about 25 degrees, and reads what the real one read on the bench.
+        front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 1.5, 25.0, front_reading)
         back = [SimRange(p, c, r, b, -REAR_BEHIND, 1.3, 0xFFFF, 8, 20) for b in config.rear_bearings]
         self.board = fw.module('crawler_board').CrawlerBoard(
             urc, device, SimEncoder(p, config.counts_per_metre, config.encoder_sign), SimDecoder(), SimDecoder(),

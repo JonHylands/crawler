@@ -10,6 +10,7 @@ particular robot. A robot package (crawler/, later roz/) supplies:
 """
 
 from dataclasses import dataclass
+from typing import Optional
 
 
 @dataclass
@@ -30,7 +31,10 @@ class RobotProfile:
     object_radius: float = 0.2        # m: a cone at bumper height, for excluding it from avoidance
     camera_fov: float = 70.0          # degrees
     camera_range: float = 8.0         # m, how far the object detector is useful
-    touch_range: float = 0.04         # m: the bumper sensor reads this or less on contact
+    touch_range: Optional[float] = 0.04     # m: the bumper sensor reads this or less on contact. None: it can't tell
+    touch_from: Optional[float] = None      # m: instead, measure the gap this far off and drive it by odometer
+    touch_press: float = 0.01               # m: ...and this much further, to be sure of touching
+    bumper_min_range: float = 0.0           # m: the bumper sensor can't measure gaps smaller than this
     slow_range: float = 1.5           # m: avoid obstacles closer than this ahead
     stop_range: float = 0.15          # m: closer than this ahead, stop and back up
     rear_stop_range: float = 0.25     # m: reversing, stop closer than this behind

@@ -152,6 +152,9 @@ is logged as its own event, so the viewer shows which pauses were the operator l
   those could stay synced everywhere for the viewer, and the full files online-only.
 - **Cameras:** a GoPro (Jon has a Hero 10) on Crawler's rollbar, above the OAK-D Lite, for the robot's view; sometimes a
   phone from outside, for what the GoPro can't see (bumper contact, wheels).
+- **The GoPro waits (Jon, 2026-12-22)** until the robot is together and driving itself. First step then: a
+  30 s clip straight off the card, turning left and right, to build the matching tool against. Do the
+  tipping test with the GoPro fitted.
 - **Matching clips to runs, done by a tool after the session,** which writes the links (clip and
   offset) into the run notes. A clip can cover several runs, and a run can have several clips.
   - GoPro: its files carry its gyro and accelerometer, and GPS time on models with GPS. Matching

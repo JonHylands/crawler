@@ -408,7 +408,7 @@ class SimCamera:
     COLUMNS = 15
     HFOV = 72.0
     DEPTH_MAX = 4.0
-    CAMERA_AHEAD = 0.30
+    CAMERA_AHEAD = 0.22
 
     @property
     def detect_fov(self):

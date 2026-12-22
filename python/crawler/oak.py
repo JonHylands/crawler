@@ -257,6 +257,7 @@ class OAKPerception(Perception):
 
 def main(argv=None):
     import argparse
+    from .config import CONFIG
     parser = argparse.ArgumentParser(prog='python3 -m crawler.oak', description=(
         'Bring up the OAK-D: print the cones it sees and the depth sectors. With the robot on '
         'open, flat ground and nothing ahead, every sector must be empty ("."): if they all show '
@@ -266,8 +267,8 @@ def main(argv=None):
     parser.add_argument('--view', choices=('crop', 'full'), default='crop')
     parser.add_argument('--no-cones', action='store_true')
     parser.add_argument('--y-down', action='store_true')
-    parser.add_argument('--tilt', type=float, default=-8.0)
-    parser.add_argument('--height', type=float, default=0.30)
+    parser.add_argument('--tilt', type=float, default=CONFIG.camera_tilt)
+    parser.add_argument('--height', type=float, default=CONFIG.camera_height)
     args = parser.parse_args(argv)
     if args.fetch:
         fetch_model()

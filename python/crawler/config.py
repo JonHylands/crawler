@@ -20,7 +20,7 @@ PROFILE = RobotProfile(
     touch_speed=0.12,
     reverse_speed=0.35,
     arrive_radius=1.5,        # GPS is good to about 3 m
-    camera_ahead=0.30,        # GUESS: the OAK-D, ahead of the rear axle
+    camera_ahead=0.22,        # the OAK-D, ahead of the rear axle (as CrawlerConfig's, below)
     camera_min_range=0.45,
     camera_fov=70.0,          # OAK-D Lite colour camera, horizontal (about 69 degrees)
     camera_range=8.0,
@@ -80,9 +80,9 @@ class CrawlerConfig:
     rear_behind: float = 0.15           # GUESS: the centre rear VL53L1X, behind the rear axle (m)
     rear_offsets: tuple = (0.029, 0.0, 0.029)   # CAD: each one this far ahead of the centre one (m); the
                                         # sides are also 12.5 mm off the centreline, too little to matter
-    camera_ahead: float = 0.30          # GUESS: the OAK-D, ahead of the rear axle (m)
-    camera_height: float = 0.30         # GUESS: the OAK-D's lens above the ground (m)
-    camera_tilt: float = -8.0           # GUESS: its pitch on the robot (degrees, + up)
+    camera_ahead: float = 0.22          # roughly measured: the OAK-D's front, ahead of the rear axle (m)
+    camera_height: float = 0.1935       # measured 2026-12-22, at rest: the OAK-D's lens above the ground (m)
+    camera_tilt: float = 0.0            # level, by its printed mount (Jon): its pitch on the robot (degrees, + up)
     camera_y_down: bool = False         # DepthAI v2 reports y up (python3 -m crawler.oak checks it)
     camera_view: str = 'crop'           # the detector's preview: 'crop' (~40 deg) or 'full' (~69 deg)
     cone_height: float = 0.46           # RoboMagellan cones: 18 inches

@@ -358,6 +358,27 @@ needs real driving (Crawler isn't drivable yet).
   ahead of the centre one and 12.5 mm either side of the middle. Still needed: how far the centre one
   is behind the rear axle. Jon is remodelling the front bumper for the new chassis rails, so
   `front_ahead`, `front_offset`, `length` and the front sensor's depth in the bumper wait for that.
+- **Camera: 193.5 mm to the lens, measured at rest, and very close to level (2026-12-22)**, on a
+  printed mount fixed to the chassis. Check the height again with the battery and everything else
+  aboard, and the tilt with the camera running. Level, an 18-inch cone is wholly in the detector's
+  view from 0.7 m, and the ground from 0.5 m; closer, the cone's top is cut off and the detector may
+  lose it. The back of its mount is 120 to 125 mm behind the front axle and the camera is 16 mm
+  thick, so `camera_ahead` is 0.22 (if the camera's back is at the mount's back: check it). From
+  there the front tyres, shocks or bumper may be in its view: the depth grid would see an obstacle.
+- **Front bumper: being redesigned for the new chassis rails (2026-12-22).** It will be 78 mm wide with
+  the rails; the front tyres are about 160 mm apart on the inside. The old one was level with the
+  front of the tyres, about 0.385 m ahead of the rear axle, so the 0.34 in the code is too small:
+  replace it (`front_ahead`, `front_offset`, the sim's `BUMPER_AHEAD` and body) with the new one's.
+- **What counts as touching a cone (2026-12-22, check the event's own rules).** Any part of the robot
+  counts (Jon), but Jon thinks the cone's base doesn't: aim to touch its body. RoboGames' page (as a
+  web search quoted it; the page itself wouldn't open) says a bonus cone that is moved or knocked over
+  doesn't count, though tipping one is fine if it stays put. It says nothing about the base. So:
+  the push (`touch_press`, 10 mm, plus errors) may cost a bonus if the cone slides. The base also
+  sticks out past the body, so the tyres may reach it first. The bumper's bottom is about 105 mm up,
+  well above the base. Cones stand on dirt or grass and don't slide easily (Jon), so 10 mm may be fine.
+  Measure on a real cone: how far the base's edge is from the body, level, at the sensor's height.
+  Jon expects the big soft tyres to roll up onto the base. To try: does it, at touch speed, without
+  stalling or shifting the cone, and does the gap still come out right with the nose raised?
 - **The turning radius can be measured now (2026-12-20)**, in RC form: the axles, links and
   steering are the ones the robot will use. Wheelbase 324 mm (Meus Racing links), about 50
   degrees of lock (the servo reaches it), 4.75" tyres; that predicts 0.27 m at the rear axle, and

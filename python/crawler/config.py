@@ -61,19 +61,20 @@ def _interpolate(points, x):
 
 @dataclass
 class CrawlerConfig:
-    # GUESS: encoder counts (x4 quadrature) per metre driven. The tyres are 4.75" (120.65 mm), about
-    # 0.379 m round, so this is (counts per wheel turn) / 0.379; tyre squash under load makes it a
-    # little more. The "Drive 5 m" mission measures it.
-    counts_per_metre: float = 2000.0
+    # Encoder counts (x4 quadrature) per metre driven: the encoder (Pololu 4761, a 6-pole magnet) gives
+    # 12 a motor turn, the gearing is about 40:1 with the pinion (GUESS), and the 4.75" (120.65 mm) tyres are about
+    # 0.379 m round. Tyre squash makes it a little more. The "Drive 5 m" mission measures it.
+    counts_per_metre: float = 1270.0
     encoder_sign: int = 1               # GUESS: +1 if forward counts up
     imu_yaw_sign: int = 1               # measured 2026-12-21, chip side up: RVC yaw grows clockwise (upside down: -1)
     steering_sign: int = 1              # GUESS: +100 steers right
     steering_trim: float = 0.0          # -100..100 units added to every steering command
     max_steering: float = 100.0         # the most steering the servo should be asked for
-    full_throttle_speed: float = 1.6    # GUESS: m/s at throttle 100 on flat ground
+    # Motor: Spektrum Firma 2-in-1, 2300 KV, on 3S (11.1 V), geared about 40:1: about 4 m/s flat out.
+    full_throttle_speed: float = 4.0    # worked out, not measured: m/s at throttle 100 on flat ground
     throttle_deadband: float = 8.0      # GUESS: the ESC does nothing below this (percent)
     speed_gain: float = 30.0            # throttle percent per m/s of speed error (integral, per s)
-    max_throttle: float = 70.0          # never ask for more than this (percent)
+    max_throttle: float = 40.0          # never ask for more than this (percent): about 1.4 m/s, if the encoder fails
     throttle_slew: float = 150.0        # percent per second
     heading_gain: float = 2.2           # steering units per degree of heading error
     front_ahead: float = 0.34           # GUESS: the VL6180X, ahead of the rear axle (m)

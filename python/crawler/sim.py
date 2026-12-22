@@ -183,7 +183,7 @@ class CrawlerPhysics:
     MAX_STEER = float(MAX_STEER_DEG)  # degrees of lock at full steering (platform.py)
     STEER_RATE = 300.0              # degrees per second
     ESC_LAG = 0.3                   # s
-    FULL_SPEED = 1.6                # m/s at full throttle
+    FULL_SPEED = 4.0                # m/s at full throttle
     DEADBAND = 6.0                  # percent
 
     def __init__(self, course, start, rng):

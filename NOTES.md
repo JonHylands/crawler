@@ -57,9 +57,9 @@ the IMU; the front VL6180X.
   GPS typically wanders under a metre a minute. Next: 15 minutes untouched under open sky. If it's only the
   start, wait for it to settle before a run; if not, make the sim match and retune the estimator.
 - Calibrating the encoder: in Jon's back yard, with a tape measure and taped lines (decided). The
-  gearing is about 1:15 (Jon, from memory), so the guess of 2000 counts a metre means about 50 a
-  motor turn. Check what the magnet and sensors really give: at 4 a turn, a count is 6 mm, coarse for
-  the touch's last 50 mm and for speed at a creep.
+  encoder is Pololu's 4761: a 6-pole magnet, 12 counts a motor turn. At about 40:1 with the pinion
+  (Jon) that's 1270 counts a metre, 0.8 mm each. First check: roll it 1 m with the motor off. (In the
+  sim even 475 a metre, 15:1, did the park course as well as 2000.)
 - Calibrating at a park (Jon's idea: the phone as a marker): the phone's own GPS is only good to a few
   metres, so it suits checking Crawler's GPS over long distances. Painted field lines, measured on
   Google Earth, would do as well. For the camera: the phone showing an AprilTag. Not designed yet.
@@ -369,6 +369,26 @@ needs real driving (Crawler isn't drivable yet).
   the rails; the front tyres are about 160 mm apart on the inside. The old one was level with the
   front of the tyres, about 0.385 m ahead of the rear axle, so the 0.34 in the code is too small:
   replace it (`front_ahead`, `front_offset`, the sim's `BUMPER_AHEAD` and body) with the new one's.
+- **Crawler is fast: about 4 m/s flat out** (worked out from 2300 KV, 3S and about 40:1; Jon says it
+  outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
+  Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.
+  Measure it, and the throttle deadband, before it drives itself.
+- **The motor never stalls (Jon, 2026-12-22).** It's a Spektrum Firma 2-in-1: a sensored brushless motor with FOC: the tyres spin
+  long before it stops, and it can crawl under 10 mm/s at full torque. The code and the sim assume
+  the opposite: in the sim, contact stops the wheels, and that's how all its touches end. On the
+  robot they'd end by odometer. `StuckMonitor` waits for the encoder to stop, so it would miss
+  spinning tyres. To do: make the sim's tyres spin against things (with the encoder counting), drive
+  the last 50 mm much slower, and notice being stuck without the encoder (see the evidence monitor).
+- **Motor/ESC settings (Firma manual; Jon has the programmer box).** Factory: RPM/Throttle Matching on
+  (it holds its speed under load: leave it on), forward force 100%, reverse 50%, drag brake 80% at
+  rate 4, punch 5, cutoff medium, BEC 6 V. To try first: forward and reverse both 50% (the code
+  assumes they match), punch 1 or 2, drag brake as it is (it holds the robot at neutral). Measure
+  `full_throttle_speed` after changing any of these. It wants a neutral signal at power-up, and
+  calibrating to its throttle source: the radio's measured 1000 to 2000 us is what the STM32 sends.
+  Below the cutoff it halves the power and stops 10 s later.
+- **Steering servo: a Reefs 777, powered straight from the battery (Jon).** The motor's BEC isn't used
+  at all, and the board's servo and motor plugs carry only signal and ground (pin 2 of J17 and J18 is
+  unconnected), which suits both.
 - **What counts as touching a cone (2026-12-22, check the event's own rules).** Any part of the robot
   counts (Jon), but Jon thinks the cone's base doesn't: aim to touch its body. RoboGames' page (as a
   web search quoted it; the page itself wouldn't open) says a bonus cone that is moved or knocked over

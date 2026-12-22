@@ -188,9 +188,10 @@ class OAKPerception(Perception):
 
     STALE_S = 0.5
 
-    def __init__(self, camera_height=0.30, tilt=-8.0, y_down=False, view='crop', cones=True,
+    def __init__(self, camera_height=0.30, tilt=-8.0, step=0.10, max_slope=30.0, y_down=False, view='crop', cones=True,
                  model_dir=MODEL_DIR, cone_height=0.46, min_confidence=None, fps=20, ready_timeout=20.0):
         self.camera_height = camera_height
+        self.step, self.max_slope = step, max_slope      # perception.depth_sectors
         self.tilt = tilt
         self.y_down = y_down
         self.cone_height = cone_height
@@ -241,7 +242,8 @@ class OAKPerception(Perception):
         sectors, detections = [], []
         if self.depth is not None and now - self.depth[0] <= self.STALE_S:
             sectors = depth_sectors(self.depth[1], COLUMNS, camera_height=self.camera_height, tilt=self.tilt,
-                                    pitch=pitch, roll=roll, y_down=self.y_down)
+                                    pitch=pitch, roll=roll, step=self.step, max_slope=self.max_slope,
+                                    y_down=self.y_down)
         if self.cones is not None and self.intrinsics and now - self.cones[0] <= self.STALE_S:
             i = self.intrinsics
             detections = cone_detections(self.cones[1], i['fx'], i['cx'], i['cy'], i['height'],

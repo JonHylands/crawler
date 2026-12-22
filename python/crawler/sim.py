@@ -6,7 +6,7 @@ firmware runs too (crawler_board.py, bus_device.py, urc_link.py, safety.py, via 
 on simulated devices, so the modes, the command watchdog and the URC mailbox are the board's.
 
     world       a course: cones, trees and posts, hedges (walls), rough patches and hidden snags
-                that stop it, decoys the cone detector may mistake for cones, and GPS error
+                that stop it, hills, decoys the cone detector may mistake for cones, and GPS error
     physics     a bicycle model with Crawler's wheelbase and steering lock, a lagging ESC,
                 tyres that spin against obstacles and in rough ground
     devices     encoder, BNO085 (in its own yaw frame), VL6180X bumper, three rear VL53L1X,
@@ -38,6 +38,7 @@ from .config import CONFIG, PROFILE, front_reading
 from .firmware import Firmware, SimClock
 from .bioloid import BioloidMaster
 from .stm32 import STM32Board
+from .perception import depth_sectors, level_point
 from .platform import CrawlerPlatform, WHEELBASE_MM, MAX_STEER_DEG
 
 WORLD_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'worlds')
@@ -47,18 +48,21 @@ SIM_ORIGIN = (43.2557, -79.8711)        # anywhere will do: the sim's GPS is rel
 
 # -- the world -----------------------------------------------------------------
 
-def load_world(name_or_path):
-    path = name_or_path
-    if not os.path.exists(path):
-        path = os.path.join(WORLD_DIR, name_or_path + '.json')
-    with open(path) as f:
-        w = json.load(f)
+def load_world(world):
+    """A world from its name, its file, or a dict, with everything it leaves out filled in."""
+    if isinstance(world, dict):
+        w = dict(world)
+    else:
+        path = world if os.path.exists(world) else os.path.join(WORLD_DIR, world + '.json')
+        with open(path) as f:
+            w = json.load(f)
     w.setdefault('cones', [])
     w.setdefault('trees', [])
     w.setdefault('walls', [])
     w.setdefault('rough', [])
     w.setdefault('decoys', [])
     w.setdefault('snags', [])
+    w.setdefault('hills', [])
     w.setdefault('gps', {})
     w.setdefault('start', [0, 0, 0])
     return w
@@ -117,6 +121,7 @@ class Course:
         self.trees = world['trees']
         self.walls = world['walls']
         self.rough = world['rough']
+        self.hills = world['hills']         # [x, y, radius, height]: smooth, steepest half way up
         self.snags = world['snags']         # [x, y, r]: rocks and roots that stop it and no sensor sees
         self.decoys = world['decoys']
 
@@ -161,6 +166,26 @@ class Course:
                 best, cone = d, c
         return best, cone
 
+    def ground(self, x, y):
+        """The ground's height, m."""
+        z = 0.0
+        for hx, hy, r, h in self.hills:
+            d = math.hypot(x - hx, y - hy)
+            if d < r:
+                z += h * 0.5 * (1 + math.cos(math.pi * d / r))
+        return z
+
+    def slope(self, x, y, heading):
+        """(pitch, roll) of a robot standing there, degrees: + nose up, + right side down."""
+        if not self.hills:
+            return 0.0, 0.0
+        e = 0.1
+        ax, ay = offset(x, y, heading, e)
+        rx, ry = offset(x, y, heading + 90, e)
+        here = self.ground(x, y)
+        return (math.degrees(math.atan2(self.ground(ax, ay) - here, e)),
+                math.degrees(math.atan2(here - self.ground(rx, ry), e)))
+
     def in_rough(self, x, y):
         return any(math.hypot(x - rx, y - ry) < r for rx, ry, r in self.rough)
 
@@ -189,6 +214,8 @@ class CrawlerPhysics:
     ESC_LAG = 0.3                   # s
     FULL_SPEED = 4.0                # m/s at full throttle
     DEADBAND = 6.0                  # percent
+    GRIP = 40.0                     # degrees: a steeper climb spins the tyres (grass, say)
+    TIPS_OVER = 35.0                # degrees sideways: over it goes (GUESS: tall for its width)
 
     def __init__(self, course, start, rng):
         self.course = course
@@ -198,6 +225,9 @@ class CrawlerPhysics:
         self.wheel_speed = 0.0
         self.steer = 0.0
         self.wheel_distance = 0.0
+        self.pitch, self.roll = course.slope(self.x, self.y, self.heading)
+        self.worst_pitch = self.worst_roll = 0.0
+        self.tipped = False
         self.spinning = False
         self.spun = 0.0             # m the tyres have turned without moving it
         self.bumps = 0
@@ -219,17 +249,23 @@ class CrawlerPhysics:
             target = 0.0
         else:
             target = (throttle - math.copysign(self.DEADBAND, throttle)) / (100 - self.DEADBAND) * self.FULL_SPEED
+        if self.tipped:
+            target = 0.0
         self.wheel_speed += (target - self.wheel_speed) * min(1.0, dt / self.ESC_LAG)
         self.spinning = False
         if abs(self.wheel_speed) < 1e-4:
             self.wheel_speed = self.speed = 0.0
             return
         impact, self.speed = self.speed, self.wheel_speed
+        if self.pitch * self.speed > 0 and abs(self.pitch) > self.GRIP:
+            self.spin(self.speed * dt)
+            return
         dist = self.speed * dt
+        across = dist * math.cos(math.radians(self.pitch))      # on the map
         heading_rate = math.degrees(self.speed / WHEELBASE * math.tan(math.radians(self.steer)))
         new_heading = wrap360(self.heading + heading_rate * dt)
         mid = self.heading + heading_difference(new_heading, self.heading) / 2
-        nx, ny = offset(self.x, self.y, mid, dist)
+        nx, ny = offset(self.x, self.y, mid, across)
         # Rough ground: going forward into it the wheels dig in; reversing gets out.
         if self.speed > 0 and self.course.in_rough(*offset(nx, ny, new_heading, BODY_CENTRE_AHEAD)):
             self.spin(dist)
@@ -257,6 +293,11 @@ class CrawlerPhysics:
                 cone['x'], cone['y'] = offset(cone['x'], cone['y'], mid, dist)
                 cone['pushed'] += dist
         self.x, self.y, self.heading = nx, ny, new_heading
+        self.pitch, self.roll = self.course.slope(nx, ny, new_heading)
+        self.worst_pitch = max(self.worst_pitch, abs(self.pitch))
+        self.worst_roll = max(self.worst_roll, abs(self.roll))
+        if abs(self.roll) > self.TIPS_OVER:
+            self.tipped = True
         # Wheel slip on loose ground: the encoder runs a little ahead of the ground.
         self.wheel_distance += dist * (1.0 + 0.03 * self.rng.random())
 
@@ -309,8 +350,8 @@ class SimIMU:
         heading = self.p.heading + self.frame + self.drift_per_s * self.p.t + self.rng.gauss(0, self.noise)
         yaw = wrap180(heading) * self.sign
         self.yaw_centi = int(round(wrap180(yaw) * 100))
-        self.pitch_centi = int(round(self.rng.gauss(0, 0.5) * 100))
-        self.roll_centi = int(round(self.rng.gauss(0, 0.5) * 100))
+        self.pitch_centi = int(round((self.p.pitch + self.rng.gauss(0, 0.5)) * 100))
+        self.roll_centi = int(round((self.p.roll + self.rng.gauss(0, 0.5)) * 100))
 
     def age_ms(self):
         return 8
@@ -453,6 +494,8 @@ class SimCamera:
             detections.append(Detection('cone', round(rel + self.rng.gauss(0, 1.5), 2),
                                         round(max(0.2, rng * (1 + self.rng.gauss(0, 0.04)) + self.rng.gauss(0, 0.05)), 3),
                                         round(confidence, 2)))
+        if self.course.hills:
+            return detections, self.look_at_ground(cx, cy, pitch, roll)
         sectors = []
         width = self.HFOV / self.COLUMNS
         for i in range(self.COLUMNS):
@@ -467,6 +510,52 @@ class SimCamera:
             sectors.append(RangeReading('depth{}'.format(i), round(bearing, 2), best, self.DEPTH_MAX, width, 'depth',
                                         self.CAMERA_AHEAD))
         return detections, sectors
+
+
+    ROWS, VFOV = 9, 42.0        # oak.py's grid, over the colour camera's 1080p view
+    DEPTH_NOISE = 0.015         # of the distance
+
+    def look_at_ground(self, cx, cy, pitch, roll):
+        """With hills: the depth grid's points on the real ground and what stands on it, through the
+        robot's own code. pitch, roll: as the IMU reads them (the look itself is from the true ones)."""
+        c, p = self.course, self.p
+        lens = c.ground(cx, cy) + CONFIG.camera_height * math.cos(math.radians(p.pitch)) * math.cos(math.radians(p.roll))
+        rois = []
+        for i in range(self.COLUMNS):
+            x = math.tan(math.radians(-self.HFOV / 2 + self.HFOV * (i + 0.5) / self.COLUMNS))
+            rays = []
+            for j in range(self.ROWS):
+                y = -math.tan(math.radians(self.VFOV / 2 - self.VFOV * (j + 0.5) / self.ROWS))
+                rays.append((y, level_point(x * 1000, y * 1000, 1000.0, CONFIG.camera_tilt, p.pitch, p.roll)))
+            forward, right, _ = rays[self.ROWS // 2][1]
+            bearing = p.heading + math.degrees(math.atan2(right, forward))
+            thing, top = c.ray(cx, cy, bearing, 6.0, cones=False), 1.5
+            cone = c.ray(cx, cy, bearing, 6.0)
+            if cone is not None and (thing is None or cone < thing - 1e-6):
+                thing, top = cone, CONFIG.cone_height
+            base = c.ground(*offset(cx, cy, bearing, thing)) if thing is not None else 0.0
+            profile = [(s, c.ground(*offset(cx, cy, bearing, s)) - lens) for s in (0.2 * k for k in range(31))]
+            for y, (forward, right, up) in rays:
+                along = math.hypot(forward, right)
+                rise = up / along
+                hit = None
+                for (s0, g0), (s1, g1) in zip(profile, profile[1:]):
+                    over0, over1 = s0 * rise - g0, s1 * rise - g1
+                    if over1 <= 0:
+                        hit = s0 + (s1 - s0) * over0 / (over0 - over1)
+                        break
+                if thing is not None and (hit is None or thing < hit) and lens + thing * rise <= base + top:
+                    hit = thing
+                if hit is None or hit / along < 0.35:
+                    continue
+                z = 1000.0 * hit / along * (1 + self.rng.gauss(0, self.DEPTH_NOISE))
+                rois.append((i, x * z, y * z, z))
+        sectors = depth_sectors(rois, self.COLUMNS, hfov=self.HFOV, camera_height=CONFIG.camera_height,
+                                tilt=CONFIG.camera_tilt, pitch=pitch, roll=roll, step=CONFIG.obstacle_step,
+                                max_slope=CONFIG.obstacle_slope, max_range=self.DEPTH_MAX)
+        for s in sectors:
+            s.ahead = self.CAMERA_AHEAD
+        return sectors
 
 
 # -- the URC ------------------------------------------------------------------------------
@@ -572,7 +661,7 @@ class SimCrawler:
 
     def __init__(self, world='park', seed=1, config=CONFIG, web=None, urc_script=None, echo_firmware=False,
                  camera_fov=40.0):
-        self.world = load_world(world) if isinstance(world, str) else world
+        self.world = load_world(world)
         self.rng = random.Random(seed)
         self.clock = SimClock(0.0)
         text_log.configure(clock=self.clock)      # the text log on sim time, as the cycle log is
@@ -639,7 +728,7 @@ class SimLog:
             'name': w.get('name'),
             'walls': [[mm(v) for v in wall] for wall in w['walls']],
             'posts': [[mm(x), mm(y), mm(r)] for x, y, r in w['trees'] + w['snags']],
-            'areas': [[mm(x), mm(y), mm(r)] for x, y, r in w['rough']],
+            'areas': [[mm(x), mm(y), mm(r)] for x, y, r in w['rough'] + [h[:3] for h in w['hills']]],
             'marks': [{'x': mm(c[0]), 'y': mm(c[1]), 'name': str(c[2]) if len(c) > 2 else str(i + 1), 'kind': 'cone'}
                       for i, c in enumerate(w['cones'])] +
                      [{'x': mm(d[0]), 'y': mm(d[1]), 'name': 'decoy', 'kind': 'decoy'} for d in w['decoys']],

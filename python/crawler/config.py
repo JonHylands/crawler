@@ -34,6 +34,9 @@ PROFILE = RobotProfile(
     stop_range=0.08,
     rear_stop_range=0.25,
     stall_seconds=2.5,
+    # Cautious, to be raised by testing: the chassis alone climbs 60 and sidehills at 45 (Jon).
+    max_climb=30.0,
+    max_lean=20.0,
 )
 
 
@@ -69,6 +72,8 @@ class CrawlerConfig:
     counts_per_metre: float = 1270.0
     encoder_sign: int = 1               # GUESS: +1 if forward counts up
     imu_yaw_sign: int = 1               # measured 2026-12-21, chip side up: RVC yaw grows clockwise (upside down: -1)
+    imu_pitch_sign: int = 1             # GUESS: + is nose up
+    imu_roll_sign: int = 1              # GUESS: + is right side down
     steering_sign: int = 1              # GUESS: +100 steers right
     steering_trim: float = 0.0          # -100..100 units added to every steering command
     max_steering: float = 100.0         # the most steering the servo should be asked for
@@ -88,6 +93,9 @@ class CrawlerConfig:
     camera_tilt: float = 0.0            # level, by its printed mount (Jon): its pitch on the robot (degrees, + up)
     camera_y_down: bool = False         # DepthAI v2 reports y up (python3 -m crawler.oak checks it)
     camera_view: str = 'crop'           # the detector's preview: 'crop' (~40 deg) or 'full' (~69 deg)
+    obstacle_step: float = 0.10         # m: a ledge this high is in the way (the chassis can climb more)
+    obstacle_slope: float = 33.0        # degrees: ground steeper than this is too. Over max_climb, so noise
+                                        # doesn't make an obstacle of a hill it may just climb
     cone_height: float = 0.46           # RoboMagellan cones: 18 inches
     front_max_m: float = 0.19           # VL6180X: readings at or above this mean nothing there
     rear_max_m: float = 1.3             # VL53L1X short mode

@@ -84,10 +84,10 @@ def test_depth_sectors_ignore_the_ground_and_see_a_box():
 
 
 def test_depth_sectors_pitch_compensation():
-    """Nose down 8 degrees (going downhill): the ground ahead rises in the camera's view. With
-    the IMU's pitch it's still the ground; without, it would look like a wall."""
-    rois = [_ground_point(0, d, 0.0, tilt=-8.0 - 8.0) for d in (0.8, 1.5)]
-    assert depth_sectors(rois, 1, pitch=-8.0)[0].range is None
+    """Nose down 35 degrees (going downhill): the ground ahead rises in the camera's view. With
+    the IMU's pitch it's still the ground; without, it would look too steep to drive."""
+    rois = [_ground_point(0, d, 0.0, tilt=-8.0 - 35.0) for d in (0.8, 1.5)]
+    assert depth_sectors(rois, 1, pitch=-35.0)[0].range is None
     assert depth_sectors(rois, 1, pitch=0.0)[0].range is not None
 
 

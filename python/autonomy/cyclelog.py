@@ -178,7 +178,7 @@ def default_lanes(profile):
         {'key': 'spd', 'title': 'cmd m/s', 'lo': -0.5, 'hi': round(profile.cruise_speed * 1.3, 1), 'zero': True},
         {'key': 'steer', 'title': 'steer', 'lo': -1, 'hi': 1, 'zero': True, 'places': 2},
         {'key': 'heading', 'title': 'heading °', 'lo': 0, 'hi': 360, 'circ': True},
-        {'key': 'pitch', 'title': 'pitch °', 'lo': -15, 'hi': 15, 'zero': True},
+        {'key': 'pitch', 'title': 'pitch °', 'lo': -35, 'hi': 35, 'zero': True},
         {'key': 'sigma', 'title': 'σ mm', 'lo': 0, 'hi': 3000},
     ]
 

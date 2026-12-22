@@ -73,15 +73,18 @@ class CrawlerPlatform(Platform):
             mode = state.mode_name
             self.update_odometry(state)
         self.last_state = state
+        pitch = roll = 0.0                # (without the IMU it can't watch its tilt)
+        if state.flag(ct.FLAG_IMU_OK):
+            pitch, roll = self.c.imu_pitch_sign * state.pitch, self.c.imu_roll_sign * state.roll
         ranges = self.ranges(state)
         detections, sectors = ([], [])
         if self.perception is not None:
-            detections, sectors = self.perception.read(t, state.pitch, state.roll)
+            detections, sectors = self.perception.read(t, pitch, roll)
             for s in sectors:
                 s.ahead = self.c.camera_ahead
         fix = self.gps.poll() if self.gps is not None else None
         yaw = wrap360(self.c.imu_yaw_sign * state.yaw) if state.flag(ct.FLAG_IMU_OK) else None
-        return Sensors(t, mode, yaw, state.pitch, state.roll, self.odometer, self.speed,
+        return Sensors(t, mode, yaw, pitch, roll, self.odometer, self.speed,
                        ranges + sectors, detections, fix, state.voltage or None, self.motion.steer_fraction())
 
     def update_odometry(self, state):

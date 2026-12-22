@@ -120,6 +120,7 @@ def run_robot(args, catalog):
         try:
             from crawler.oak import OAKPerception
             perception = OAKPerception(camera_height=CONFIG.camera_height, tilt=CONFIG.camera_tilt,
+                                       step=CONFIG.obstacle_step, max_slope=CONFIG.obstacle_slope,
                                        y_down=CONFIG.camera_y_down, view=CONFIG.camera_view,
                                        cone_height=CONFIG.cone_height, cones=not args.no_cones)
         except Exception as ex:

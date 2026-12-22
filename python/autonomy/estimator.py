@@ -66,6 +66,7 @@ class PoseEstimator:
             self.last_odometer = sensors.odometer
         moved = sensors.odometer - self.last_odometer
         self.last_odometer = sensors.odometer
+        moved *= math.cos(math.radians(sensors.pitch))      # along the slope -> across the map
         # Half the move along the old heading and half along the new: fewer corner-cutting errors.
         mid = self.local.heading + heading_difference(heading, self.local.heading) / 2
         self.local.x, self.local.y = offset(self.local.x, self.local.y, mid, moved)

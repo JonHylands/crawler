@@ -11,6 +11,7 @@ something close behind, and the speed limit caps everything.
 Layers, highest first (a robot may leave any out):
 
     Failsafe      the platform isn't in AUTONOMOUS (URC pause, RC, link lost): stop
+    Tilt          leaning or climbing too steeply: turn down the slope, or back off it
     Bumper        something touching close ahead: back away
     CloseAvoid    something close ahead (ToF): slow and steer away
     FarAvoid      something in the path (depth grid): steer to the side with more room
@@ -21,7 +22,7 @@ Layers, highest first (a robot may leave any out):
 import math
 
 from .engine import Intent
-from .geometry import clamp, wrap360
+from .geometry import clamp, wrap180, wrap360
 
 
 class Layer:
@@ -29,6 +30,14 @@ class Layer:
 
     def propose(self, ctx, below, exclusions):
         """An Intent to take control, or None. `below` is the navigator's intent."""
+        return None
+
+    def adjust(self, ctx, intent):
+        """The winning intent, changed if this layer can't allow it as it is."""
+        return intent
+
+    def limit(self, ctx):
+        """A speed limit for now (m/s), or None. Asked every tick, whichever layer won."""
         return None
 
 
@@ -57,6 +66,128 @@ class Bumper(Layer):
             if r.blocked_within(p.stop_range):
                 return Intent(-p.reverse_speed * 0.7, None, 0.0, '{} at {:.2f} m'.format(r.name, r.range))
         return None
+
+
+class Tilt(Layer):
+    """Keep it from tipping over, by the IMU's pitch and roll. Leaning sideways too far: turn down
+    the slope, or up it, never right round on ground too steep to turn on. Further, or too
+    steep a climb or drop: back out the way it came, then go round to one side. Before any of that,
+    it slows as it leans (`limit`), and no layer may steer it across a slope that would lean it too
+    far (`adjust`)."""
+    name = 'tilt'
+
+    SMOOTH = 0.2              # per tick: a bump isn't a slope
+    EASED = 4.0               # degrees under the limit: enough
+    TOO_FAR = 1.3             # times max_lean: don't turn, back out
+    LEVEL = 0.3               # of a limit: no need to slow
+    SLOWEST = 0.35            # of cruise_speed, at the limit
+    BACK_M = 0.6              # back at least this far...
+    BACK_MOST = 3.0           # (at most this far, for this long: something may be behind)
+    BACK_S = 12.0
+    ASIDE_M = 1.8             # ...then this far off to the side
+    ASIDE = 65.0              # degrees, and each time on the same hill more, so further down it
+    ASIDE_MORE = 30.0
+    ASIDE_MOST = 125.0
+    HILL = 8.0                # degrees: less isn't worth steering for
+    AGAIN_M = 15.0            # driven since the last time: a new hill
+
+    def __init__(self):
+        self.pitch = self.lean = 0.0
+        self.phase = None         # None, 'turning', 'backing', 'aside'
+        self.tries, self.tried_at = 0, None
+        self.odometer = self.heading = self.since = 0.0
+
+    def limit(self, ctx):
+        """The speed limit for how it leans now, or None. Called every tick."""
+        p, s = ctx.profile, ctx.snapshot.sensors
+        if p.max_climb is None or p.max_lean is None:
+            return None
+        self.pitch += (s.pitch - self.pitch) * self.SMOOTH
+        self.lean += (s.roll - self.lean) * self.SMOOTH
+        share = max(abs(self.pitch) / p.max_climb, abs(self.lean) / p.max_lean)
+        if share <= self.LEVEL:
+            return None
+        return p.cruise_speed * max(self.SLOWEST, 1 - (1 - self.SLOWEST) * (share - self.LEVEL) / (1 - self.LEVEL))
+
+    def hill(self, ctx):
+        """(steepness in degrees, the heading straight down it), from the smoothed pitch and roll."""
+        up, down_right = math.tan(math.radians(self.pitch)), math.tan(math.radians(self.lean))
+        return (math.degrees(math.atan(math.hypot(up, down_right))),
+                wrap360(ctx.pose.heading + math.degrees(math.atan2(down_right, -up))))
+
+    def along(self, ctx, wanted):
+        """Straight up or down the hill, whichever is nearer `wanted`. Where turning round would lean
+        it too far on the way, whichever it's facing."""
+        steep, down = self.hill(ctx)
+        if wanted is None or steep > ctx.profile.max_lean * 0.9:
+            wanted = ctx.pose.heading
+        return wrap360(down + 180) if abs(wrap180(wanted - down)) > 90 else down
+
+    def adjust(self, ctx, intent):
+        p = ctx.profile
+        if p.max_climb is None or p.max_lean is None or intent.heading is None or intent.speed <= 0:
+            return intent
+        steep, _ = self.hill(ctx)
+        most = math.tan(math.radians(p.max_lean * 0.9)) / max(1e-6, math.tan(math.radians(steep)))
+        if steep < self.HILL or most >= 1:
+            return intent
+        straight = self.along(ctx, intent.heading)
+        off, allowed = wrap180(intent.heading - straight), math.degrees(math.asin(most))
+        if abs(off) <= allowed:
+            return intent
+        return Intent(intent.speed, wrap360(straight + math.copysign(allowed, off)), intent.steer,
+                      intent.reason + ', not across the slope')
+
+    def go(self, ctx, phase):
+        self.phase, self.odometer, self.since = phase, ctx.snapshot.sensors.odometer, ctx.now
+
+    def propose(self, ctx, below, exclusions):
+        p, odometer = ctx.profile, ctx.snapshot.sensors.odometer
+        if p.max_climb is None or p.max_lean is None or below.speed == 0:
+            return None
+        lean, climb = abs(self.lean), abs(self.pitch)
+        slow = p.cruise_speed * self.SLOWEST
+        downhill = 1.0 if self.lean > 0 else -1.0
+        if self.phase != 'backing' and below.speed > 0:
+            steep, down = self.hill(ctx)
+            facing_up = abs(wrap180(ctx.pose.heading - down)) > 90
+            if climb > p.max_climb or lean > p.max_lean * self.TOO_FAR or (facing_up and steep > p.max_climb):
+                # Go round on the low side; straight up or down, whichever side it wants to go.
+                side = downhill if lean > 5 else 1.0
+                if lean <= 5 and below.heading is not None and ((below.heading - ctx.pose.heading) + 180) % 360 < 180:
+                    side = -1.0
+                again = self.tried_at is not None and odometer - self.tried_at < self.AGAIN_M
+                self.tries, self.tried_at = (self.tries + 1 if again else 1), odometer
+                off = min(self.ASIDE_MOST, self.ASIDE + self.ASIDE_MORE * (self.tries - 1))
+                self.heading = wrap360(ctx.pose.heading + side * off)
+                self.go(ctx, 'backing')
+            elif lean > p.max_lean and self.phase is None:
+                self.go(ctx, 'turning')
+        if self.phase == 'backing':
+            back = self.odometer - odometer
+            if back < self.BACK_M or self.hill(ctx)[0] > p.max_lean * 0.9:      # to where it can turn
+                if back < self.BACK_MOST and ctx.now - self.since < self.BACK_S:
+                    return Intent(-slow, None, 0.0, 'too steep ({:.0f} up, {:.0f} over): backing out'.format(self.pitch, self.lean))
+            self.go(ctx, 'aside')
+        if self.phase == 'aside':
+            if odometer - self.odometer < self.ASIDE_M * self.tries and lean <= p.max_lean and not self.in_the_way(ctx, self.heading):
+                return Intent(slow, self.heading, None, 'going round the steep part')
+            self.phase = None
+        if self.phase == 'turning':
+            if lean > p.max_lean - self.EASED and not self.in_the_way(ctx):
+                return Intent(slow, self.along(ctx, below.heading), None,
+                              'leaning {:.0f}: turning along the slope'.format(self.lean))
+            self.phase = None
+        return None
+
+    def in_the_way(self, ctx, heading=None):
+        """Something close the way it's going (ahead, or on `heading`), or very close ahead: leave
+        the driving to the avoiders."""
+        p = ctx.profile
+        toward = 0.0 if heading is None else wrap180(heading - ctx.pose.heading)
+        return any((abs(wrap180(r.bearing - toward)) < 30 and r.blocked_within(p.slow_range * 0.6)) or
+                   (abs(r.bearing) < 30 and r.blocked_within(p.slow_range * 0.3))
+                   for r in ctx.snapshot.ranges('depth'))
 
 
 class CloseAvoid(Layer):
@@ -287,18 +418,22 @@ class Arbiter:
 
     def guard(self, ctx, intent):
         p = ctx.profile
+        limit = max(p.cruise_speed, p.reverse_speed)
+        for layer in self.layers:
+            limit = min(limit, layer.limit(ctx) or limit)
+        for layer in self.layers:
+            intent = layer.adjust(ctx, intent)
         if intent.speed < 0:
             for r in ctx.snapshot.ranges('tof'):
                 if abs(r.bearing) > 120 and r.blocked_within(p.rear_stop_range):
                     return Intent.stop('rear guard: {} at {:.2f} m'.format(r.name, r.range)), 'rear guard'
-        limit = max(p.cruise_speed, p.reverse_speed)
         if abs(intent.speed) > limit:
             intent = Intent(clamp(intent.speed, -limit, limit), intent.heading, intent.steer, intent.reason)
         return intent, None
 
 
 def default_layers(geofence=None):
-    layers = [Failsafe(), Bumper(), CloseAvoid(), FarAvoid()]
+    layers = [Failsafe(), Bumper(), Tilt(), CloseAvoid(), FarAvoid()]
     if geofence:
         layers.append(Geofence(geofence))
     return layers

@@ -399,12 +399,30 @@ needs real driving (Crawler isn't drivable yet).
   unconnected), which suits both.
 - **Terrain (Jon, 2026-12-22).** The chassis is a Capra built from high-quality aftermarket parts. It
   drives over almost anything the camera can't see, climbs 60 degrees with traction, and sidehills at
-  45, though the robot's higher centre of gravity will lower that. The code assumes flat ground:
-  - Anything 8 cm above level is an obstacle to the depth grid, so a plain uphill is one too. Worked
-    out with the real code: on a 5 degree slope it sees an obstacle 0.9 m ahead, on 8 or more 0.6 m,
-    and it avoids anything nearer than 1.6 m. It should judge steps and steepness, not height.
-  - Nothing watches pitch and roll: no slowing, turning downhill or stopping before it tips.
-  - Distance on a slope isn't turned into distance on the map: 6% over at 20 degrees, 15% at 30.
+  45, though the robot's higher centre of gravity will lower that. Built the same day,
+  sim only so far:
+  - Obstacles are steps and steepness, not height above level (`depth_sectors`: over 10 cm and 33
+    degrees). Before, any slope of 5 degrees or more was an obstacle.
+  - `Tilt` (subsumption.py): slows as it leans, never steers across a slope that would lean it past
+    `max_lean` (20), and backs straight off what's steeper than `max_climb` (30), then goes round.
+    Never turn round on ground too steep to turn on: that's what tipped it over in the sim.
+  - The encoder's distance is turned into distance on the map by the pitch.
+  - Sim: `hills` in worlds, and the course `park-hills`. It crosses hills to 28 degrees and goes round
+    steeper ones, with nothing tipped; the worst lean was 25, beside a 45 degree hill. Just over the limit
+    (33) it takes 2 to 3 minutes to get round a 10 m hill. Its tipping angle (35) and grip (40) are guesses.
+  - To do on the robot: tilt it sideways by hand to the tipping point and read the IMU, then set
+    `max_lean` well under that and raise `max_climb`. Check the signs first
+    (`imu_pitch_sign`, `imu_roll_sign`, README): with either wrong it steers the wrong way on a slope.
+  - **Ledges (Jon, 2026-12-22, to be tried on the robot).** A kerb drop doesn't bother it. It can
+    probably climb a vertical 100 mm ledge, but only with a blip of throttle when the rear tyres are
+    2 to 3 inches from it, to get them up and over. More than about 10 degrees off vertical, it should
+    just climb it. So `obstacle_step` stays at 10 cm for now. Once it's together: drive ledges of known
+    heights by RC with the log running, see what the pitch, encoder and throttle do, then set the limits
+    (needed first: RC driving isn't logged now, only missions are, and the RC throttle isn't in the log)
+    and build the blip as a climbing move (the rear tyres' distance from the ledge comes from the encoder).
+  - Benched: spotting **drops**. Kerbs don't matter; only a big one (a bank, a wall's edge) would, and
+    those aren't seen at all, so keep it away from them. Ledges under about 20 cm
+    are only seen from 0.8 m. The sim's cone detector ignores hills, which can hide a real cone.
 - **What counts as touching a cone (2026-12-22, check the event's own rules).** Any part of the robot
   counts (Jon), but Jon thinks the cone's base doesn't: aim to touch its body. RoboGames' page (as a
   web search quoted it; the page itself wouldn't open) says a bonus cone that is moved or knocked over

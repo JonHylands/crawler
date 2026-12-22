@@ -41,6 +41,8 @@ class RobotProfile:
     stop_range: float = 0.15          # m: closer than this ahead, stop and back up
     rear_stop_range: float = 0.25     # m: reversing, stop closer than this behind
     stall_seconds: float = 2.5        # commanded to move, no movement for this long: stuck
+    max_climb: Optional[float] = None       # degrees nose up or down it may drive (None: nothing watches the tilt)
+    max_lean: Optional[float] = None        # degrees it may lean sideways
     telemetry_units: float = 1.0      # pos in telemetry: metres times this
 
 

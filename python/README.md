@@ -74,7 +74,8 @@ Tests (about 7 s; they include whole sim missions and the firmware's safety rule
 Missions are JSON files in `crawler/missions/` and `~/crawler-missions/`. Positions are given as
 `x`/`y` metres from the start, or as `lat`/`lon`. `sim_world` names the world in
 `crawler/worlds/` the sim uses for that mission. `"sim_only": true` marks a test written for a sim
-world (the Wall run): the sim lists it under Sim tests, and the robot doesn't offer it.
+world (the Wall run): the sim lists it under Sim tests, and the robot doesn't offer it. A world's `hills`
+are `[x, y, radius, height]`; `park-hills` is the park course on rolling ground.
 
 ## What decides what
 
@@ -103,7 +104,9 @@ A web URC's packets never pass through the STM32, so the Pi writes its mission s
    `counts_per_metre`, and flip `encoder_sign` if the odometer counts down going forward.
 2. **IMU yaw sign.** Measured on the bench with the IMU chip side up (+1). Check it once mounted:
    turn the robot clockwise by hand, and the telemetry heading must go up. If it doesn't, flip
-   `imu_yaw_sign`.
+   `imu_yaw_sign`. Then level ground must read about 0 pitch and roll, lifting the nose must read
+   + pitch, and lifting the left side + roll (`imu_pitch_sign`, `imu_roll_sign`). Do this before any
+   slope: with a wrong sign it steers the dangerous way.
 3. **Steering sign and trim.** A positive steer must turn right. If it doesn't, flip
    `steering_sign`.
 4. **Throttle.** Set `throttle_deadband` to the percentage at which the wheels just start

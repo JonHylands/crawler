@@ -131,7 +131,8 @@ def build_pipeline(dai, settings):
         encoder.bitstream.link(video_out.input)
         depth_out = pipeline.create(dai.node.XLinkOut)
         depth_out.setStreamName('depth')
-        depth_out.setFpsLimit(DEPTH_FPS)
+        # (not depth_out.setFpsLimit: in DepthAI 2.34 it lets through one picture in 8 s, not 10 a
+        # second; they're thinned in _run_camera instead, which costs ~13 MB/s more over USB)
         depth_out.input.setBlocking(False)
         depth_out.input.setQueueSize(1)
         stereo.depth.link(depth_out.input)
@@ -161,17 +162,22 @@ def build_pipeline(dai, settings):
 
 
 def _camera_process(conn, settings):
-    import depthai as dai
-    from autonomy.recording import Recorder
-    model, record = settings.get('model'), settings.get('record')
-    pipeline = build_pipeline(dai, settings)
     signal.signal(signal.SIGINT, signal.SIG_IGN)      # Ctrl-C reaches us too: finish the files first
     said = queue.SimpleQueue()                        # the recorder's thread mustn't use the pipe
-    recorder = Recorder(log=said.put) if record else None
+    recorder = None
     try:
+        import depthai as dai
+        from autonomy.recording import Recorder
+        pipeline = build_pipeline(dai, settings)
+        recorder = Recorder(log=said.put) if settings.get('record') else None
         _run_camera(dai, conn, settings, pipeline, recorder, said)
     except (BrokenPipeError, EOFError):
         pass                                          # the controller's gone
+    except Exception as ex:                           # (no camera, no DepthAI, a bad blob, unplugged...)
+        try:
+            conn.send(('error', '{}: {}'.format(type(ex).__name__, ex)))
+        except OSError:
+            pass
     finally:
         if recorder:
             recorder.close()
@@ -216,6 +222,7 @@ def _run_camera(dai, conn, settings, pipeline, recorder, said):
                 conn.send(('log', 'No calibration for the depth pictures: {}'.format(ex)))
             video_queue = device.getOutputQueue('video', maxSize=60, blocking=False)
             depth_queue = device.getOutputQueue('depth', maxSize=4, blocking=False)
+            next_depth = 0.0
         conn.send(('ready', intrinsics))
         slc_queue = device.getOutputQueue('slc', maxSize=2, blocking=False)
         nn_queue = device.getOutputQueue('nn', maxSize=2, blocking=False) if model is not None else None
@@ -243,7 +250,10 @@ def _run_camera(dai, conn, settings, pipeline, recorder, said):
                 message = depth_queue.tryGet()
                 if message is not None:
                     got = True
-                    recorder.depth(message.getTimestamp().total_seconds() * 1000, message.getData().tobytes())
+                    ms = message.getTimestamp().total_seconds() * 1000
+                    if ms >= next_depth:                     # DEPTH_FPS of them; the rest unread
+                        next_depth = max(next_depth + 1000.0 / DEPTH_FPS, ms - 500.0 / DEPTH_FPS)
+                        recorder.depth(ms, message.getData().tobytes())
             message = slc_queue.tryGet()
             if message is not None:
                 got = True
@@ -294,18 +304,28 @@ class OAKPerception(Perception):
         self.parent, child = mp.Pipe()
         self.process = mp.Process(target=_camera_process, args=(child, settings), name='oak', daemon=True)
         self.process.start()
+        child.close()                    # (or the pipe never ends when the camera process does)
         self.intrinsics = None
         self.depth = None
         self.cones = None
+        self.failed = None               # why the camera stopped, once it has
         give_up = time.monotonic() + ready_timeout
-        while self.parent.poll(max(0.0, give_up - time.monotonic())):
-            message = self.parent.recv()
-            if message[0] == 'ready':
-                self.intrinsics = message[1]
-                return
-            self._message(message)
-        if not self.process.is_alive():
-            raise RuntimeError('the OAK-D process stopped (is the camera plugged in?)')
+        try:
+            while self.parent.poll(max(0.0, give_up - time.monotonic())):
+                message = self.parent.recv()
+                if message[0] == 'ready':
+                    self.intrinsics = message[1]
+                    return
+                if message[0] == 'error':
+                    self.failed = message[1]
+                    break
+                self._message(message)
+            else:
+                self.failed = 'it gave no answer in {:.0f} s'.format(ready_timeout)
+        except (EOFError, OSError):
+            self.failed = self.failed or 'its process stopped'
+        self.close()
+        raise RuntimeError('the OAK-D did not start: {}'.format(self.failed))
 
     @property
     def detect_fov(self):
@@ -316,8 +336,19 @@ class OAKPerception(Perception):
         return math.degrees(2 * math.atan(i['width'] / 2 / i['fx']))
 
     def _drain(self):
-        while self.parent.poll():
-            self._message(self.parent.recv())
+        if self.failed:
+            return
+        try:
+            while self.parent.poll():
+                self._message(self.parent.recv())
+        except (EOFError, OSError):
+            self._stopped('its process stopped')
+
+    def _stopped(self, why):
+        # Its depth and cones go stale, so the world model sees nothing new: the robot drives on
+        # without the camera, as it would with none.
+        self.failed = why
+        log('The OAK-D stopped: {}'.format(why), 'Camera')
 
     def _message(self, message):
         if message[0] == 'depth':
@@ -328,14 +359,21 @@ class OAKPerception(Perception):
             self.intrinsics = message[1]
         elif message[0] == 'log':
             log(message[1], 'Camera')
+        elif message[0] == 'error':
+            self._stopped(message[1])
 
     def start_recording(self, base, run_id):
-        if self.record:
-            self.parent.send(('start', base, {'camera': 'oak', 'run': run_id}))
+        self._send(('start', base, {'camera': 'oak', 'run': run_id}))
 
     def stop_recording(self):
-        if self.record:
-            self.parent.send(('stop',))
+        self._send(('stop',))
+
+    def _send(self, command):
+        if self.record and not self.failed:
+            try:
+                self.parent.send(command)
+            except OSError:
+                self._stopped('its process stopped')
 
     def read(self, t, pitch=0.0, roll=0.0):
         self._drain()
@@ -355,13 +393,17 @@ class OAKPerception(Perception):
         return detections, sectors
 
     def close(self):
+        failed = self.failed
         try:
             self.parent.send(('quit',))        # it finishes the files first
-            self.process.join(12.0)
-            self._drain()
+            self.process.join(2.0 if failed else 12.0)
+            while self.parent.poll():
+                self._message(self.parent.recv())
         except (OSError, EOFError):
-            pass
+            pass                               # (it ends the pipe as it goes: not a failure)
+        self.failed = failed or 'closed'
         self.process.terminate()
+        self.parent.close()
 
 
 def main(argv=None):

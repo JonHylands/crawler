@@ -101,9 +101,15 @@ stays on its own controller for now and gets all of this when it moves to the sh
 - **Camera recordings (2026-12-22, `autonomy/recording.py`).** Record RC records the OAK-D's own video
   (1080p H.264, encoded on the camera) and its depth pictures, on the log's clock. The phone's
   camera pane films too (`logs/videos`), matched by the robot's clock. The viewer plays them beside
-  the run. Tested with made-up video only, not the real camera. To check on it: that the encoder,
-  stereo and cone detector run together at full rate (`python3 -m crawler.oak` first); that the
-  depth sectors are as good now depth is 640 x 360; the Pi's load; and the file sizes.
+  the run. Tried on the real OAK-D Lite on Jon's desktop (2026-12-22, USB 2 cable, DepthAI 2.34):
+  all together at full rate, nothing dropped: depth grid 29/s, cones 19.6/s, video 20 fps at
+  1.0 MB/s (a playable MP4 matching the log's clock), depth pictures 10/s at about 0.2 MB/s
+  indoors, the camera process 25% of one desktop core. `XLinkOut.setFpsLimit` passed one depth
+  picture in 8 s, so they're thinned on the computer instead (all 29/s cross the USB, ~13 MB/s,
+  fine on USB 2; Crawler itself will use a USB 3 cable). Still to check: the Pi's load, and
+  whether the depth sectors are as good now depth is 640 x 360 (outdoors, with cones at 1, 3 and
+  6 m). Needs depthai 2.x and numpy; a machine new to the camera needs the udev rule (`03e7`,
+  MODE 0666).
 
 **Still to build:** the trigger on the small URC (below), with the mode logged in the header and
 trigger releases as events; the Mark button on the phone URC page; setting Crawler's clock from GPS (`clock: gps`); GoPro video

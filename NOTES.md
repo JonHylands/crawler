@@ -56,11 +56,13 @@ the IMU; the front VL6180X.
   a minute while (we think) it lay still; a few minutes later it moved 0.2 m in 20 s. The simulated
   GPS typically wanders under a metre a minute. Next: 15 minutes untouched under open sky. If it's only the
   start, wait for it to settle before a run; if not, make the sim match and retune the estimator.
-- Calibrating at a park, once the robot runs (Jon's idea: the phone as the marker, instead of a long
-  tape). The phone's own GPS is only good to a few metres, so it suits checking Crawler's GPS over
-  long distances, not calibrating the encoder. For that: the painted lines of a sports field (check
-  their length on Google Earth), or the phone showing a printed-style tag (AprilTag) that the OAK-D
-  measures its distance to. Not designed yet.
+- Calibrating the encoder: in Jon's back yard, with a tape measure and taped lines (decided). The
+  gearing is about 1:15 (Jon, from memory), so the guess of 2000 counts a metre means about 50 a
+  motor turn. Check what the magnet and sensors really give: at 4 a turn, a count is 6 mm, coarse for
+  the touch's last 50 mm and for speed at a creep.
+- Calibrating at a park (Jon's idea: the phone as a marker): the phone's own GPS is only good to a few
+  metres, so it suits checking Crawler's GPS over long distances. Painted field lines, measured on
+  Google Earth, would do as well. For the camera: the phone showing an AprilTag. Not designed yet.
 - One of our two CP2102 adapters has a dead TX (it still receives): marked bad. No good for the GPS, which needs commands.
 - Touch real cones: calibrate the encoder, then measure the sensor on a cone (orange, curved, and
   leaning away from the bumper), and see how far a touch pushes it.

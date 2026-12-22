@@ -101,8 +101,9 @@ A web URC's packets never pass through the STM32, so the Pi writes its mission s
 
 1. **Encoder.** Run "Drive 5 m", then measure how far it really went. Fix
    `counts_per_metre`, and flip `encoder_sign` if the odometer counts down going forward.
-2. **IMU yaw sign.** Turn the robot clockwise by hand. The telemetry heading must go up;
-   if it doesn't, flip `imu_yaw_sign`.
+2. **IMU yaw sign.** Measured on the bench with the IMU chip side up (+1). Check it once mounted:
+   turn the robot clockwise by hand, and the telemetry heading must go up. If it doesn't, flip
+   `imu_yaw_sign`.
 3. **Steering sign and trim.** A positive steer must turn right. If it doesn't, flip
    `steering_sign`.
 4. **Throttle.** Set `throttle_deadband` to the percentage at which the wheels just start

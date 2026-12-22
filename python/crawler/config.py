@@ -39,7 +39,7 @@ class CrawlerConfig:
     # little more. The "Drive 5 m" mission measures it.
     counts_per_metre: float = 2000.0
     encoder_sign: int = 1               # GUESS: +1 if forward counts up
-    imu_yaw_sign: int = -1              # GUESS: BNO085 RVC yaw grows anticlockwise; compass grows clockwise
+    imu_yaw_sign: int = 1               # measured 2026-12-21, chip side up: RVC yaw grows clockwise (upside down: -1)
     steering_sign: int = 1              # GUESS: +100 steers right
     steering_trim: float = 0.0          # -100..100 units added to every steering command
     max_steering: float = 100.0         # the most steering the servo should be asked for

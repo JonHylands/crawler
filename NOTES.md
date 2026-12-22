@@ -4,6 +4,35 @@ Decisions and ideas that aren't in the code yet. Newest first within each sectio
 
 ## In progress
 
+### Hardware bring-up (bench, 2026-12-21)
+
+On Crawler's own board (KiCad: `../Roz/Cabra/kicad/mainBoard`), with the robot still in pieces.
+
+**Working:** the Pi 5 (SSD boot, Tailscale, tests pass, the web URC driving the sim from the phone);
+the new STM32 firmware; its link through a CP2102 adapter, tested from the laptop; the RC receiver;
+the IMU; the front VL6180X.
+
+- **RC:** left and forward are both 2000 us. With the transmitter off, the receiver sends throttle
+  1500 and holds the steering, so the STM32 still sees a signal. The steering drifts for about 45 s
+  after the transmitter comes on, which is normal for this radio. If the wheels turn left for left,
+  `steering_sign` must be -1.
+- **IMU:** yaw grows clockwise with the chip side up. A disturbed plug froze it until a power cycle
+  (the STM32 can't reset it): use plugs that lock.
+- **Front VL6180X:** a finger touching it reads 17-23 mm, above `touch_range` (15 mm). A hand
+  showed up only within 68 mm.
+
+**To do:**
+- Move the adapter to the Pi, push the code there (`git push robot main`) and repeat the link test.
+- GPS on the Pi: its port and speed are guesses (`/dev/ttyUSB1`, 9600).
+- With the bumper on: check the front sensor against a ruler and white paper at 2, 5 and 10 cm, and
+  set `touch_range` from a real cone.
+- Rear VL53L1X: find or make them. They're the first real test of the C14 and C15 pins.
+- Encoder: magnet back on the motor shaft (it counted both ways in an earlier build), then its sign
+  and `counts_per_metre`.
+- Servo, then the motor, wheels off the ground.
+- The WeAct board folder this MicroPython was built from (`pins.csv`, `mpconfigboard.h`): Jon has it
+  on a backup drive. Put it in this repo, to be able to build it again.
+
 ### Run tracking, video and the URC trigger (designed 2026-12-18)
 
 Agreed in discussion with Jon. It's for many on-robot runs and baselines. Build it in the crawler

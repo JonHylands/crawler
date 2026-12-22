@@ -39,13 +39,14 @@ def build_packet(dev_id, instruction, params=b''):
 
 class BioloidMaster:
 
-    def __init__(self, port, timeout_s=0.01):
+    # The STM32 answers between the steps of its control cycle: up to 11 ms measured, with the IMU on.
+    def __init__(self, port, timeout_s=0.03):
         self.port = port
         self.timeout_s = timeout_s
         self.errors = 0
 
     @classmethod
-    def open(cls, port_name, baud=921_600, timeout_s=0.01):
+    def open(cls, port_name, baud=921_600, timeout_s=0.03):
         import serial
         return cls(serial.Serial(port=port_name, baudrate=baud, timeout=timeout_s), timeout_s)
 

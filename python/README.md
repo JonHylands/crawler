@@ -60,6 +60,13 @@ To replay one through today's code:
 The brain reads nothing but what's logged, so a replay is exact. After changing the code,
 replaying a log shows which decisions changed.
 
+Away from any network the Pi's clock is wrong after a power-off. The web URC page sends the phone's
+time when it links, and the robot sets its clock from it (`autonomy/phoneclock.py`), unless the
+clock is already synced or a mission is running. The Pi has to allow that one command without a
+password, in `/etc/sudoers.d/crawler-clock` (edit it with `sudo visudo -f`):
+
+    jon ALL=(root) NOPASSWD: /usr/bin/date -u -s @*
+
 Tests (about 7 s; they include whole sim missions and the firmware's safety rules):
 
     python3 -m pytest tests

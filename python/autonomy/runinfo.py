@@ -48,6 +48,7 @@ NOTE_TEXT_MAX = 4000
 
 _RUN_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.\-]*$')
 _code = None
+_clock_set_from = None       # 'phone' or 'gps', once the robot has set the clock itself
 
 
 # -- stamped in the header ----------------------------------------------------------------
@@ -77,16 +78,22 @@ def code_version(path=None):
     return result
 
 
+def clock_was_set(source):
+    """The robot set the computer's clock itself, from `source` ('phone', 'gps')."""
+    global _clock_set_from
+    _clock_set_from = source
+
+
 def clock_source():
     """Where the computer's clock came from: 'ntp' (synchronised over the network), 'unsynced'
-    (a Pi with no network and no battery-backed clock can be minutes or days out), or None
-    (can't tell). A robot that sets its clock from GPS should say 'gps' itself."""
+    (a Pi with no network and no battery-backed clock can be minutes or days out), what the robot
+    set it from ('phone': phoneclock.py; see clock_was_set), or None (can't tell)."""
     try:
         out = subprocess.run(['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'],
                              capture_output=True, text=True, timeout=2).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
-    return {'yes': 'ntp', 'no': 'unsynced'}.get(out)
+    return {'yes': 'ntp', 'no': _clock_set_from or 'unsynced'}.get(out)
 
 
 # -- the current experiment ---------------------------------------------------------------

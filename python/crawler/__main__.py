@@ -132,6 +132,9 @@ def run_robot(args, catalog):
     platform = CrawlerPlatform(board, gps, perception, web=web)
     controller = Controller(platform, catalog, log_dir=args.log_dir, check_packets=False,
                             live=start_live(args, '0.0.0.0'))
+    if web is not None:
+        from autonomy.phoneclock import SET_COMMAND, PhoneClock
+        web.on_clock = PhoneClock(SET_COMMAND, busy=lambda: controller.brain is not None).offer
     if args.mission:
         cat, entry = find_mission(catalog, args.mission)
         if entry is None:

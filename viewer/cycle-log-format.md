@@ -43,7 +43,7 @@ What the viewer reads, beyond version 1's `ms`, `start` and `mission`:
 | `definition`, `profile`, `summary` | For replay: the mission's definition, the robot profile it ran with, and the mission's summary at the start. |
 | `id` | The run's id: its file name without `.jsonl` (`2026-12-18_09-35-19_Park-course`). Its notes are `<id>.notes.json` beside it. |
 | `code` | The code that ran: `{commit, dirty, branch}` from git (`dirty`: there were uncommitted changes). Missing if the code isn't a git checkout. |
-| `clock` | Where the computer's clock came from: `ntp`, `gps`, `unsynced` (a Pi with no network can be far out), `sim`, or null (can't tell). |
+| `clock` | Where the computer's clock came from: `ntp`, `gps`, `phone` (set from the web URC's phone), `unsynced` (a Pi with no network can be far out), `sim`, or null (can't tell). |
 | `experiment` | The experiment the run belongs to, set before the session and kept for later runs: `{id, purpose, set}` (`python/autonomy/runinfo.py`). |
 | `volts_start` | The battery at the first cycle, when the platform reads it. |
 | `config` | The robot's own settings (Crawler: `crawler/config.py`'s `CrawlerConfig`, every field). |

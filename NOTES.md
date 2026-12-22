@@ -237,6 +237,7 @@ The goal is running a robot with only the phone and the robot.
   it isn't already synced from the network (or GPS, on Crawler: see Clocks above), and never
   during a mission. Log where the time came from (`clock: phone`). Timing inside the robot uses
   the monotonic clock, so a jump only moves timestamps.
+  Built 2026-12-21 (`autonomy/phoneclock.py`, from Roz's); setting it from GPS is still to do.
 - **Start at boot:** a systemd service. Roz has one already (`../Roz/python/roz.service`):
   restarts if it stops, stopped with Ctrl-C so it shuts the bus cleanly.
 

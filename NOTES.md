@@ -237,6 +237,18 @@ current MicroPython or 1.22 (`crawler.flash` expects 1.22's mpy-cross); no ST778
 the old build instructions used but this firmware doesn't have. A match: the same banner and pins,
 and the `*_test.py` scripts passing on the robot.
 
+### A UKF for the pose estimate (benched 2026-12-23, until logs from real drives)
+
+`python/autonomy/estimator.py` is dead reckoning (encoder and IMU) with a Kalman gain per axis for GPS,
+and a heading offset learned from the GPS course. The original design called for a UKF: x, y, heading,
+speed, gyro bias and encoder scale, estimated together, so it could learn an encoder that reads 5%
+long. It can be swapped in without changing anything above it: same inputs, same outputs. It must stay
+deterministic, so runs still replay.
+
+Benched because its tuning depends on how the real sensors misbehave, and the simulated GPS is tamer
+than the real one (see the GPS drift under Hardware bring-up). First test: run both over the same logged
+drives, with some measured points on the ground to compare against.
+
 ### Visual servoing on cones (benched 2026-12-18, until real cones)
 
 Today `Approach` and `Touch` (`python/autonomy/goals.py`) steer on the cone's tracked position on

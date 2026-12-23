@@ -26,7 +26,7 @@ robot.** The photo is from July 2024, before the rebuild.
 
 | | |
 |---|---|
-| Chassis | An RC rock crawler based on an Axial Capra, built from high-quality aftermarket parts: four-wheel drive, 324 mm wheelbase, 4.75" soft tyres. As an RC truck it climbs 60° where there's grip |
+| Chassis | An RC rock crawler based on an Axial Capra, built from high-quality aftermarket parts. The robot has four-wheel drive, 324 mm wheelbase, 4.75" soft tyres, brushless drive motor. As an RC truck it climbs 60° where there's grip |
 | Motor | Spektrum Firma 2-in-1 brushless crawler motor and ESC, geared about 40:1, on a 3S LiPo. Full torque at a crawl |
 | Steering | Reefs RC Triple7 servo |
 | Main computer | Raspberry Pi 5: the controller, in Python |

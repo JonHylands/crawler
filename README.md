@@ -26,13 +26,13 @@ robot.** The photo is from July 2024, before the rebuild.
 
 | | |
 |---|---|
-| Chassis | A rock crawler much like a Capra, built from aftermarket parts: four-wheel drive, 324 mm wheelbase, 4.75" soft tyres. As an RC truck it climbs 60° where there's grip |
+| Chassis | An RC rock crawler based on an Axial Capra, built from high-quality aftermarket parts: four-wheel drive, 324 mm wheelbase, 4.75" soft tyres. As an RC truck it climbs 60° where there's grip |
 | Motor | Spektrum Firma 2-in-1 brushless crawler motor and ESC, geared about 40:1, on a 3S LiPo. Full torque at a crawl |
 | Steering | Reefs RC Triple7 servo |
 | Main computer | Raspberry Pi 5: the controller, in Python |
 | Real-time board | STM32F405 (WeAct), in MicroPython: servos, sensors and the safety rules |
 | Camera | OAK-D Lite: finds cones and measures depth, on its own processor |
-| Position | Adafruit Ultimate GPS, BNO085 IMU, and an encoder on the motor |
+| Position | Adafruit Ultimate GPS, BNO085 IMU, and a quadrature encoder on the motor |
 | Close range | A VL6180X in the front bumper, and three VL53L1X at the back |
 | Radio | An RC receiver, and an ESP32-S3 for the URC |
 
@@ -56,9 +56,10 @@ flowchart LR
 
 The Pi decides where to go, but **the STM32 has the last word on whether the robot moves**:
 
-- **No mission:** the RC transmitter drives.
-- **Mission started or paused:** the robot stays stopped.
-- **GO:** the Pi drives, as long as its commands keep coming. If they stop for a quarter of a
+- **No mission chosen:** the RC transmitter drives.
+- **Mission chosen, but waiting for GO, or paused:** the robot stays still, and the RC transmitter is
+  ignored.
+- **After GO:** the Pi drives, as long as its commands keep coming. If they stop for a quarter of a
   second, or the remote goes quiet for 6 seconds, so does the robot.
 
 ## How the controller works

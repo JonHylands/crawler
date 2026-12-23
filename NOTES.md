@@ -15,14 +15,14 @@ the IMU; the front VL6180X.
 - **RC:** left and forward are both 2000 us. With the transmitter off, the receiver sends throttle
   1500 and holds the steering, so the STM32 still sees a signal. If the wheels turn left for left,
   `steering_sign` must be -1.
-- **Open: RC steering drift.** On the bench (2026-12-21), hands off, switching the transmitter on sent
-  the steering to about 1795, and it took about 45 s to slide back to about 1315. Jon (2026-12-23):
-  that's wrong, it should wiggle for a second and then be steady. 1315 is also well off centre (1500).
-  The receiver's gyro isn't it (SVC is off on the GT5). Measured again 2026-12-23 on the robot: the same. Switching on
-  jumps it from 1307 to 1782, then it slides back smoothly, fast at first, to 1310 after about a minute.
-  The throttle, measured the same way, is steady to 2 us, so it isn't the STM32's timing. Suspects: the
-  transmitter's steering sensor, or the receiver. Next: turn the robot by hand while watching it (does
-  the gyro act anyway?), look at the GT5's own channel display, and check its trim (1310 isn't centre).
+- **RC steering drift: it's the transmitter (tested 2026-12-23).** After the GT5 is switched on, the
+  steering jumps to about 1797 and slides back to 1308 in about a minute. It should be steady at 1500.
+  Restarting only the GT5 brings the whole slide back; restarting only the receiver doesn't (it carries
+  on from where it was). Swinging the robot doesn't move it, so it isn't the gyro. The throttle
+  is steady. Full left (2000) and full right (1000) come at once, but each time the wheel is let go it
+  lands near 1550 and slides again. So it's probably the wheel's sensor losing contact near its centre,
+  or its wiring. To do: work the wheel end to end many times, then clean or replace the sensor. Until
+  it's fixed, don't drive by RC: it would pull to the right. Missions aren't affected: they ignore the RC.
 - **IMU:** yaw grows clockwise with the chip side up. A disturbed plug froze it until a power cycle
   (the STM32 can't reset it): use plugs that lock.
   On the robot (2026-12-23, top of the pole, chip side up, X left, Y back): nose up reads - pitch and

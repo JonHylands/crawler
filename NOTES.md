@@ -6,7 +6,7 @@ Decisions and ideas that aren't in the code yet. Newest first within each sectio
 
 ### Hardware bring-up (bench, 2026-12-21)
 
-On Crawler's own board (KiCad: `../Roz/Cabra/kicad/mainBoard`), with the robot still in pieces.
+On Crawler's own board (KiCad: `kicad/mainBoard`, moved from `../Roz/Cabra` 2026-12-23), with the robot still in pieces.
 
 **Working:** the Pi 5 (SSD boot, Tailscale, tests pass, the web URC driving the sim from the phone);
 the new STM32 firmware; its link through a CP2102 adapter, tested from the laptop; the RC receiver;

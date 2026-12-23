@@ -15,3 +15,10 @@ stm32f405/free.py
 # No audio in the repo
 *.mp3
 *.wav
+
+# KiCad's own: backups, caches and each person's view settings
+kicad/**/*-backups/
+kicad/**/fp-info-cache
+kicad/**/*.kicad_prl
+kicad/**/*.lck
+kicad/**/~*

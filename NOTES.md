@@ -13,9 +13,16 @@ the new STM32 firmware; its link through a CP2102 adapter, tested from the lapto
 the IMU; the front VL6180X.
 
 - **RC:** left and forward are both 2000 us. With the transmitter off, the receiver sends throttle
-  1500 and holds the steering, so the STM32 still sees a signal. The steering drifts for about 45 s
-  after the transmitter comes on, which is normal for this radio. If the wheels turn left for left,
+  1500 and holds the steering, so the STM32 still sees a signal. If the wheels turn left for left,
   `steering_sign` must be -1.
+- **Open: RC steering drift.** On the bench (2026-12-21), hands off, switching the transmitter on sent
+  the steering to about 1795, and it took about 45 s to slide back to about 1315. Jon (2026-12-23):
+  that's wrong, it should wiggle for a second and then be steady. 1315 is also well off centre (1500).
+  The receiver's gyro isn't it (SVC is off on the GT5). Measured again 2026-12-23 on the robot: the same. Switching on
+  jumps it from 1307 to 1782, then it slides back smoothly, fast at first, to 1310 after about a minute.
+  The throttle, measured the same way, is steady to 2 us, so it isn't the STM32's timing. Suspects: the
+  transmitter's steering sensor, or the receiver. Next: turn the robot by hand while watching it (does
+  the gyro act anyway?), look at the GT5's own channel display, and check its trim (1310 isn't centre).
 - **IMU:** yaw grows clockwise with the chip side up. A disturbed plug froze it until a power cycle
   (the STM32 can't reset it): use plugs that lock.
 - **Front VL6180X,** recessed 5 mm in the bumper, white card, by hand with a ruler. (Its driver set
@@ -33,6 +40,15 @@ the IMU; the front VL6180X.
   `FRONT_READINGS` in `python/crawler/config.py`). The simulated sensor reads the same way. In the
   park course each claimed touch was within 1 mm, where the old way claimed them 6 to 20 mm short.
   A cone that slides is pushed 5 to 17 mm, with the encoder up to 5% out.
+
+- **USB power (Jon, 2026-12-23):** the OAK-D and the adapters plug into a USB hub powered by its own
+  cable from the main board, so from the 5 V 8 A regulator. That way the Pi 5's 600 mA limit on its
+  USB ports doesn't matter.
+- **The OAK-D on the Pi (2026-12-23, 30 s):** 1080p video (619 frames), ten depth pictures a second and
+  the cone detector together over USB 3 through the hub, none dropped. CPU 3%, 5 V never under 4.90, no
+  throttling; the STM32 read at the same time (549 reads, no errors). 60 MB a minute of video, 20 of
+  depth. The battery and rails aren't in view. Its Python is `~/crawler-venv` (DepthAI 2.34). To look
+  into: once, the depth grid was 1.1 s old. Still to do: open ground, real cones, and a taped distance.
 
 **To do:**
 - Move the adapter to the Pi, push the code there (`git push robot main`) and repeat the link test.

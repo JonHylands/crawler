@@ -21,6 +21,23 @@ To flash it, put the wheels off the ground, plug this laptop into the board's ow
 The source is too big for the board's 95 KB, so all but main.py is precompiled. Don't copy the .py
 files on by hand: they'd be loaded instead of the compiled ones.
 
+## MicroPython itself
+
+The board runs `firmware/WeActStudio_F405RG-1.22.0.dfu`: "MicroPython v1.22.0-dirty on
+2024-03-04; WeActStudio_F405RG with STM32F405RG". It's the only copy left; the board definition it
+was built from is lost. Its pins are PA0-PA7, PA9, PA10, PA13-PA15, PB0-PB15, PC0-PC7, PC13, LED
+and SD_SW (no C14 or C15: hence `crystal_pin.py`). It has no ST7789 module. A new or wiped board
+needs it before `crawler.flash`:
+
+    # hold BOOT0, press reset (or plug in), let go: the board shows up as a DFU device
+    sudo apt install dfu-util
+    dfu-util -a 0 -D firmware/WeActStudio_F405RG-1.22.0.dfu
+    # reset; it comes back as a MicroPython serial port
+
+It writes only MicroPython's own flash sectors, so files already in `/flash` usually stay; a new
+board has none, so then run `python3 -m crawler.flash`. To rebuild it, a board definition could be
+remade from WeAct's published files and the pin list above (`NOTES.md`).
+
 Leave the SD card slot empty: it shares C10 and C11 with the ESP32 link (UART4). With USB and the
 battery both connected, switch SW_ELECTRONICS off, since the board's 5 V would join the two supplies.
 

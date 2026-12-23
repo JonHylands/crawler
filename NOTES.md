@@ -227,6 +227,18 @@ URC already does hold-to-run (`MissionRun` in `robot_session.py`): keep its logi
 
 ## Benched
 
+### Rebuilding the STM32's MicroPython (benched 2026-12-23, Jon: not now)
+
+The board's MicroPython is `stm32f405/firmware/WeActStudio_F405RG-1.22.0.dfu`, found in the backup
+of Jon's web page. The board definition it was built from (`WeActStudio_F405RG`, in
+`~/dev/micropython` on the old machine) is lost: it isn't on the old machine's backup SSD either.
+It could be remade from WeAct's published files for the board (check the crystal against their
+schematic), with MicroPython's `WEACT_F411_BLACKPILL` as a model and the pins the .dfu offers (see
+`stm32f405/README.md`), adding C14 and C15 so `crystal_pin.py` can go. Its first build: against
+current MicroPython or 1.22 (`crawler.flash` expects 1.22's mpy-cross); no ST7789 module, which
+the old build instructions used but this firmware doesn't have. A match: the same banner and pins,
+and the `*_test.py` scripts passing on the robot.
+
 ### Visual servoing on cones (benched 2026-12-18, until real cones)
 
 Today `Approach` and `Touch` (`python/autonomy/goals.py`) steer on the cone's tracked position on

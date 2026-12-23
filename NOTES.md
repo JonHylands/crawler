@@ -20,8 +20,11 @@ the IMU; the front VL6180X.
   Restarting only the GT5 brings the whole slide back; restarting only the receiver doesn't (it carries
   on from where it was). Swinging the robot doesn't move it, so it isn't the gyro. The throttle
   is steady. Full left (2000) and full right (1000) come at once, but each time the wheel is let go it
-  lands near 1550 and slides again. So it's probably the wheel's sensor losing contact near its centre,
-  or its wiring. To do: work the wheel end to end many times, then clean or replace the sensor. Until
+  lands near 1550 and slides again. Changing the GT5's settings
+  didn't help. Working the wheel end to end for 28 s did, for a while: it then sat at exactly 1500 for
+  32 s, but slid again after the next turn. Held half way left it stays put. So it's most likely a dirty or
+  worn contact at the centre of the wheel's sensor. Jon will probably buy a new transmitter (this one is
+  5 years old). Then check left and forward are still 2000 us, and what it sends when it's off. Until
   it's fixed, don't drive by RC: it would pull to the right. Missions aren't affected: they ignore the RC.
 - **IMU:** yaw grows clockwise with the chip side up. A disturbed plug froze it until a power cycle
   (the STM32 can't reset it): use plugs that lock.

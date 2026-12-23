@@ -27,13 +27,13 @@ the IMU; the front VL6180X.
   (the STM32 can't reset it): use plugs that lock.
   On the robot (2026-12-23, top of the pole, chip side up, X left, Y back): nose up reads - pitch and
   left side up reads - roll, so both signs are -1; clockwise is still + yaw. It held within 0.1 degree at
-  rest, and came back within 0.3 after a quarter turn. Standing level it reads 1.2 nose up and 2.5
-  left side down (two readings, turned 180 in between; the floor was only 0.3 of it), taken off by
-  `imu_pitch_level` and `imu_roll_level`. Lifting the robot and setting it down moves that by up to 0.6.
-  The IMU's pole is fixed only to the back of the chassis. Jon's phone level says the pole is upright
-  within 0.2 degrees both ways, so the tilt is in the IMU's own mounting on top of it (or the chip),
-  and taking it off is right. To do: once all the weight is on, measure again, and check the camera's
-  own tilt against a flat floor.
+  rest, and came back within 0.3 after a quarter turn.
+  **Level:** it first read 1.2 nose up and 2.5 left side down, the same after turning the robot 180, so
+  not the floor. After the robot was moved it read 0.6 nose up and 0.1 sideways, when Jon's
+  phone level had the pole upright within 0.2 both ways. So the IMU is right and the robot itself had
+  been leaning; nothing is taken off (`imu_pitch_level`, `imu_roll_level` are 0). How it stands changes
+  by a few degrees: probably the springs. To do: once all the weight is on, check it settles level, and
+  check the camera's own tilt against a flat floor.
 - **To look into:** `read_state` doesn't catch a serial port error (seen when two programs shared the
   port), so a loose USB plug may stop the controller.
 - **Front VL6180X,** recessed 5 mm in the bumper, white card, by hand with a ruler. (Its driver set

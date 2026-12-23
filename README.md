@@ -1,13 +1,17 @@
 # Crawler
 
-Crawler is an outdoor robot, built on an RC rock crawler, for RoboMagellan and RoboColumbus: contests
-where a robot finds its own way across open ground to orange traffic cones, and touches them.
+Crawler is a robot for exploring outdoors on its own, built on an RC rock crawler that can handle rough
+ground.
 
 ![Crawler, a four-wheeled robot with big soft tyres and a stereo camera, on wood chips beside a rock](docs/images/crawler-outside.jpg)
 
-GPS gets it to within a few metres of a cone. The rest is up to the robot: spot the cone with its
-camera, drive up to it, touch it gently, and go on to the next, without hitting anything, tipping
-over or getting stuck on the way.
+It's given places to go, and finds its own way there and back: working out where it is, steering
+around what's in the way, staying off slopes that would tip it over, and getting itself free when it's
+stuck.
+
+One thing it's built to do is compete in RoboMagellan and RoboColumbus, contests where a robot crosses
+open ground to orange traffic cones and touches them. GPS only gets it to within a few metres of a
+cone, so it has to spot the cone with its camera, drive up to it and touch it gently.
 
 This repository has all of it: the robot's controller, the firmware, the circuit board, a simulator
 that runs the real firmware, and a viewer for finding out afterwards why the robot did what it did.
@@ -79,7 +83,9 @@ far from where the robot should be is ignored.
 grows as it's seen again. The map also remembers places where the robot got stuck, and how far
 the cones' listed positions are from where they really turned out to be.
 
-**What am I doing?** The robot keeps a stack of goals. To touch a cone, it works through these:
+**What am I doing?** The robot keeps a stack of goals. Some are simple, such as driving to a
+waypoint. Others are made of smaller ones. To touch a cone in a contest, for example, it works through
+these:
 
 1. **Go toward** where the cone is listed.
 2. **Search** the area until the camera sees it.
@@ -90,8 +96,8 @@ the cones' listed positions are from where they really turned out to be.
 
 Each goal can have a time limit, and every goal in the stack is checked on every step, so the robot
 notices if it has already done what it set out to do. If it gets stuck, a **Get unstuck** goal goes on
-top. When that's finished, the goal underneath carries on. The order of the cones isn't fixed
-either: after each one, the mission works out which of the rest are worth the time and the best route
+top. When that's finished, the goal underneath carries on. In a contest, the order of the
+cones isn't fixed either: after each one, the mission works out which of the rest are worth the time and the best route
 through them, and keeps time in hand for the final cone.
 
 **Is that safe?** Reflexes can overrule the goals at any moment. The first one in this list with

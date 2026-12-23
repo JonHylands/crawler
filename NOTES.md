@@ -37,8 +37,13 @@ the IMU; the front VL6180X.
   been leaning; nothing is taken off (`imu_pitch_level`, `imu_roll_level` are 0). How it stands changes
   by a few degrees: probably the springs. To do: once all the weight is on, check it settles level, and
   check the camera's own tilt against a flat floor.
-- **To look into:** `read_state` doesn't catch a serial port error (seen when two programs shared the
-  port), so a loose USB plug may stop the controller.
+- **A loose USB plug (2026-12-23).** It used to end the controller. Now the STM32 stops the motors by
+  itself, as before, and the Pi reconnects when the plug is back. After 2 s without the STM32, for any
+  reason, the mission pauses until the URC says go: somebody's hands may be there. RC driving goes on.
+  Tried on the robot with no mission running: out for 6.6 s and 1.5 s, and it reconnected by
+  itself both times. The GPS reader finds its plug again too (tested with a stand-in only). Not handled: the
+  STM32 restarting in mid-mission (its encoder count and the IMU's yaw start again from 0, so the
+  position would jump). End the mission and start again if the electronics lose power.
 - **Front VL6180X,** recessed 5 mm in the bumper, white card, by hand with a ruler. (Its driver set
   the early convergence limit 256 times too high, so it saw nothing past about 6 cm: fixed.)
 

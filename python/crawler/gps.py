@@ -11,6 +11,8 @@ import time
 from autonomy.log import log
 from autonomy.world import GPSFix
 
+from .bioloid import PORT_ERRORS
+
 KNOTS = 0.514444
 
 
@@ -90,12 +92,18 @@ class GPSReader:
     QUIET_S = 1.5             # no good sentence for this long: it's at the other speed, or off
     ACK_S = 1.0               # it answers a command within this
     TRIES = 3
+    REOPEN_S = 1.0            # unplugged: look for it this often
 
-    def __init__(self, port_name, baud=57600, hz=10, clock=time.monotonic, port=None, sleep=time.sleep):
+    def __init__(self, port_name, baud=57600, hz=10, clock=time.monotonic, port=None, sleep=time.sleep,
+                 reopen=None):
         if port is None:
             import serial
-            port = serial.Serial(port_name, self.START_BAUD, timeout=0.1)
+
+            def reopen():
+                return serial.Serial(port_name, self.START_BAUD, timeout=0.1, exclusive=True)
+            port = reopen()
         self.port = port
+        self.reopen = reopen or (lambda: self.port)
         self.baud = baud
         self.hz = hz
         self.clock = clock
@@ -118,9 +126,38 @@ class GPSReader:
         return self
 
     def _run(self):
-        self.set_up()
+        plugged_in = False
         while not self.done.is_set():
-            self.step()
+            try:
+                if not plugged_in:
+                    self.tries, self.gave_up = 0, False
+                    self.set_up()
+                    plugged_in = True
+                self.step()
+            except PORT_ERRORS as ex:
+                if self.done.is_set():
+                    return
+                if plugged_in:
+                    log('Unplugged? {}'.format(ex), 'GPS')
+                plugged_in = False
+                self.find_port()
+
+    def find_port(self):
+        """Wait for the port to come back, and open it."""
+        self.close_port()
+        while not self.done.wait(self.REOPEN_S):
+            try:
+                self.port = self.reopen()
+            except PORT_ERRORS:
+                continue
+            log('Its port is open again', 'GPS')
+            return
+
+    def close_port(self):
+        try:
+            self.port.close()
+        except PORT_ERRORS:
+            pass
 
     def set_speed(self, baud):
         self.port.baudrate = baud
@@ -167,7 +204,7 @@ class GPSReader:
                 self.ask_rate()
             else:
                 self.gave_up = True
-                log('GPS', "it doesn't answer commands (is its RX wired?): taking its fixes as they come")
+                log("It doesn't answer commands (is its RX wired?): taking its fixes as they come", 'GPS')
 
     def line(self, line):
         if not line.startswith('$') or not _checksum_ok(line):
@@ -176,7 +213,7 @@ class GPSReader:
         self.heard = True
         if line.startswith('$PMTK001,220,3') and not self.ready:
             self.ready, self.gave_up, self.tries = True, False, 0
-            log('GPS', 'set to {} Hz at {} baud'.format(self.hz, self.baud))
+            log('Set to {} Hz at {} baud'.format(self.hz, self.baud), 'GPS')
         fix = self.parser.feed(line, self.clock())
         if fix is not None:
             with self.lock:
@@ -193,4 +230,4 @@ class GPSReader:
     def close(self):
         self.done.set()
         self.thread.join(timeout=1)
-        self.port.close()
+        self.close_port()

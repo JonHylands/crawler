@@ -125,6 +125,16 @@ class Controller:
         if hasattr(self.platform, 'mission_event'):     # Crawler: a web URC's state goes to the board
             self.platform.mission_event({'type': 'MISSION-STATUS', 'paused': True, 'urc': urc})
 
+    def check_platform(self):
+        """Pause a running mission the platform can't carry out. Not a by-hand one: it only watches."""
+        if self.brain is None or self.paused or self.brain.mission.by_hand:
+            return
+        why = self.platform.trouble()
+        if why:
+            log('{}: paused until the URC says go'.format(why), 'Mission')
+            self.paused = True
+            self.platform.hold()
+
     def handover(self, old, new):
         if old is not None and self.brain is not None:
             log('Control handed over during a mission: ending it', 'URC')
@@ -258,6 +268,7 @@ class Controller:
             if isinstance(packet, dict):
                 self.handle_packet(packet)
         self.check_link(now)
+        self.check_platform()
         if self.brain is None:
             self.platform.command(Intent.stop('no mission'), sensors)
             return None

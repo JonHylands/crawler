@@ -6,6 +6,17 @@ reset_input_buffer (a serial.Serial, or the simulator's FakeSerial).
 """
 
 import struct
+import time
+
+from autonomy.log import log
+
+try:
+    from termios import error as _termios_error     # flushing an unplugged port raises this one
+except ImportError:
+    _termios_error = OSError
+
+# What pyserial raises when a port goes away (its SerialException is an OSError).
+PORT_ERRORS = (OSError, _termios_error)
 
 PING = 0x01
 READ_DATA = 0x02
@@ -15,6 +26,7 @@ WRITE_DATA = 0x03
 class BusError(Exception):
     TIMEOUT = -1
     CHECKSUM = -2
+    PORT = -3                 # the serial port has gone (its USB plug came out)
 
     def __init__(self, code, message=''):
         super().__init__(message)
@@ -40,25 +52,64 @@ def build_packet(dev_id, instruction, params=b''):
 class BioloidMaster:
 
     # The STM32 answers between the steps of its control cycle: up to 11 ms measured, with the IMU on.
-    def __init__(self, port, timeout_s=0.03):
+    # After a port error it closes the port, and tries to open it again this often (on the next use).
+    REOPEN_S = 0.5
+
+    def __init__(self, port, timeout_s=0.03, reopen=None, clock=time.monotonic):
+        """reopen: called for a new port when this one fails (None: go on with the same one)."""
         self.port = port
+        self.reopen = reopen
+        self.clock = clock
+        self.port_lost = False
+        self.next_try = 0.0
         self.timeout_s = timeout_s
         self.errors = 0
 
     @classmethod
     def open(cls, port_name, baud=921_600, timeout_s=0.03):
         import serial
-        return cls(serial.Serial(port=port_name, baudrate=baud, timeout=timeout_s), timeout_s)
+
+        def open_port():      # exclusive: a second program on the port garbles both
+            return serial.Serial(port=port_name, baudrate=baud, timeout=timeout_s, exclusive=True)
+        return cls(open_port(), timeout_s, open_port)
 
     def close(self):
-        if hasattr(self.port, 'close'):
-            self.port.close()
+        try:
+            if hasattr(self.port, 'close'):
+                self.port.close()
+        except PORT_ERRORS:
+            pass
+
+    def _lost(self, ex):
+        self.errors += 1
+        self.port_lost = True
+        self.next_try = self.clock() + self.REOPEN_S
+        log('Serial port lost: {}'.format(ex), 'Bus')
+        self.close()
+
+    def _find_port(self):
+        if self.clock() < self.next_try:
+            raise BusError(BusError.PORT, 'the serial port is gone')
+        self.next_try = self.clock() + self.REOPEN_S
+        if self.reopen is not None:
+            try:
+                self.port = self.reopen()
+            except PORT_ERRORS as ex:
+                raise BusError(BusError.PORT, 'the serial port is gone: {}'.format(ex)) from ex
+        self.port_lost = False
+        log('Serial port open again', 'Bus')
 
     def _exchange(self, dev_id, instruction, params, reply_params):
-        self.port.reset_input_buffer()
-        self.port.write(build_packet(dev_id, instruction, params))
+        if self.port_lost:
+            self._find_port()
         expected = 6 + reply_params
-        data = self.port.read(expected)
+        try:
+            self.port.reset_input_buffer()
+            self.port.write(build_packet(dev_id, instruction, params))
+            data = self.port.read(expected)
+        except PORT_ERRORS as ex:
+            self._lost(ex)
+            raise BusError(BusError.PORT, 'the serial port is gone: {}'.format(ex)) from ex
         if len(data) < expected:
             self.errors += 1
             raise BusError(BusError.TIMEOUT, 'device {}: got {} of {} bytes'.format(dev_id, len(data), expected))

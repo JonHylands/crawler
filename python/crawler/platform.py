@@ -16,6 +16,7 @@ from autonomy.robot import Platform
 from autonomy.world import Sensors, RangeReading
 
 from . import control_table as ct
+from .bioloid import BusError
 from .config import PROFILE, CONFIG, front_gap
 from .motion import AckermannModel
 from .stm32 import encoder_delta
@@ -35,6 +36,8 @@ def pulse_percent(us):
 
 class CrawlerPlatform(Platform):
 
+    LOST_S = 2.0                      # no word from the STM32 for this long: pause the mission
+
     profile = PROFILE
 
     def __init__(self, board, gps=None, perception=None, web=None, config=CONFIG, clock=time.monotonic):
@@ -53,6 +56,8 @@ class CrawlerPlatform(Platform):
         self.last_time_ms = None
         self.last_command_t = None
         self.bus_failures = 0
+        self.last_heard = clock()         # when the STM32 last answered
+        self.board_event = None           # a mission state the STM32 hasn't been told yet
         self.sim_log = None               # the simulator's truth, for the cycle log (sim.py sets it)
         if web is not None:
             web.on_packet = self.web_packets.put
@@ -77,6 +82,9 @@ class CrawlerPlatform(Platform):
         else:
             mode = state.mode_name
             self.update_odometry(state)
+            self.last_heard = self.clock()
+            if self.board_event is not None:      # before any command makes it think all is well
+                self.tell_board(self.board_event)
         self.last_state = state
         pitch = roll = 0.0                # (without the IMU it can't watch its tilt)
         if state.flag(ct.FLAG_IMU_OK):
@@ -128,6 +136,29 @@ class CrawlerPlatform(Platform):
         percent = pulse_percent(state.steering_out_us)
         return 0.0 if percent is None else self.c.steering_sign * percent / 100.0
 
+    # -- the link to the STM32 --
+
+    def trouble(self):
+        quiet = self.clock() - self.last_heard
+        return 'Nothing from the STM32 for {:.1f} s'.format(quiet) if quiet > self.LOST_S else None
+
+    def hold(self):
+        self.tell_board(ct.URC_STATE_PAUSED)
+
+    def tell_board(self, state):
+        """The mission's state, for the STM32. If it can't be told now, it is when it's next heard."""
+        self.board_event = state
+        try:
+            self.board.urc_event(state)
+            self.board_event = None
+        except BusError as ex:
+            self.bus_failed('Telling the STM32 the mission state', ex)
+
+    def bus_failed(self, what, ex):
+        self.bus_failures += 1
+        if getattr(ex, 'code', None) != BusError.PORT:      # (the bus has logged that, once)
+            log('{} failed: {}'.format(what, ex), 'Crawler')
+
     # -- driving --
 
     def drive_by_hand(self):
@@ -135,7 +166,7 @@ class CrawlerPlatform(Platform):
         into that. Never its "paused": a pause must stop the robot whoever is driving."""
         state = self.last_state
         if state.urc_state == ct.URC_STATE_GO:
-            self.board.urc_event(ct.URC_STATE_IDLE)
+            self.tell_board(ct.URC_STATE_IDLE)
         return state.flag(ct.FLAG_RC_SIGNAL)
 
     def command(self, intent, sensors, heading=None):
@@ -153,8 +184,7 @@ class CrawlerPlatform(Platform):
         try:
             self.board.command(throttle, steering)
         except Exception as ex:
-            self.bus_failures += 1
-            log('Command failed: {}'.format(ex), 'Crawler')
+            self.bus_failed('Command', ex)
 
     def stop(self):
         self.motion.reset()
@@ -170,8 +200,7 @@ class CrawlerPlatform(Platform):
         try:
             packets = self.board.receive_urc()
         except Exception as ex:
-            self.bus_failures += 1
-            log('URC mailbox read failed: {}'.format(ex), 'Crawler')
+            self.bus_failed('URC mailbox read', ex)
         while True:
             try:
                 packets.append(self.web_packets.get_nowait())
@@ -190,7 +219,7 @@ class CrawlerPlatform(Platform):
         if kind == 'MISSION-STATUS':
             state = ct.URC_STATE_PAUSED if packet.get('paused', True) else ct.URC_STATE_GO
         if state is not None:
-            self.board.urc_event(state)
+            self.tell_board(state)
 
     def send_urc(self, packet):
         to = packet.get('to') or ''
@@ -198,8 +227,7 @@ class CrawlerPlatform(Platform):
             try:
                 self.board.send_urc(packet)
             except Exception as ex:
-                self.bus_failures += 1
-                log('URC send failed: {}'.format(ex), 'Crawler')
+                self.bus_failed('URC send', ex)
         if self.web is not None:
             self.web.send(packet)
 

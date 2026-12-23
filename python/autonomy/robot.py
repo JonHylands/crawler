@@ -74,6 +74,15 @@ class Platform:
     def close(self):
         pass
 
+    def trouble(self):
+        """Why a mission can't go on now (a lost link to the motors, say), or None. The controller
+        pauses it, and it stays paused until the URC says go again: whoever put the plug back may
+        still have their hands there."""
+        return None
+
+    def hold(self):
+        """The controller paused the mission itself: tell any board that keeps its own state."""
+
     def drive_by_hand(self):
         """Called every tick a by-hand mission runs (not while it's paused): let the person's
         remote control drive. Returns False if the remote isn't heard."""

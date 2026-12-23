@@ -54,11 +54,21 @@ the IMU; the front VL6180X.
 - Move the adapter to the Pi, push the code there (`git push robot main`) and repeat the link test.
 - GPS (Adafruit Ultimate) on the Pi, through its own USB adapter (decided with Jon: nothing wired to
   the Pi's 40-pin header). Not another CP2102: both of ours have serial number 0001, and Crawler
-  finds the STM32's by that name. An FTDI (its own serial number) or a CH340 (another name), with
-  3.3 V signals. The cable (Molex SPOX): 5V or 3.3V to VIN, GND to GND, RX to the GPS's TX, TX to
-  its RX (needed: `crawler/gps.py` sets it to 10 Hz at 57600 baud; without it, 1 Hz). It carries
-  power and the STM32's doesn't, so label both. Connect the GPS before plugging in the USB: doing it
-  live locked the adapter up. Then set `gps_port` to its `/dev/serial/by-id` name (a guess now).
+  finds the STM32's by that name.
+- **The adapter (chosen with Jon, 2026-12-23): FTDI TTL-232RG-VSW3V3-PCB**, two of them, from DigiKey
+  (fake FTDI chips are common elsewhere): one for the GPS, one spare for the STM32. A bare board with
+  a USB-A plug, an FT232R, 3.3 V signals, and its own serial number. Its VCC is 3.3 V, 50 mA at most.
+  - Jon solders the wires straight to its pads and covers it in heat-shrink, with a Molex SPOX plug on
+    the other end. The four pads are in one corner: GND (edge) and TxD on top, VCC (edge) and RxD
+    underneath. Glue the joints for strain relief, check VCC and GND aren't shorted, and join TxD to
+    RxD for a loopback test before the heat-shrink goes on.
+  - GPS cable: VCC to VIN, GND to GND, RxD to the GPS's TX, TxD to its RX (needed: `crawler/gps.py`
+    sets it to 10 Hz at 57600 baud; without it, 1 Hz).
+  - STM32 cable: GND, TxD to B7, RxD to B6, and no VCC (the board has its own power). Label both.
+    If it's used, change `bus_port`, set FTDI's latency timer to 1 ms (it's 16 by default, which would
+    slow every read), and repeat the link test at 921600.
+  - Connect the GPS before plugging in the USB: doing it live locked the old adapter up. Then set
+    `gps_port` to its `/dev/serial/by-id` name (a guess now).
 - GPS at 10 Hz (tried on the bench 2026-12-21, firmware AXN_2.31): the estimator counts fixes by
   time, so 10 Hz isn't trusted more than 5 Hz. In the sim over 20 seeds it's as accurate as 5 Hz,
   not better. Outside at a slow walk, 99% of fixes had a new speed or course: it does work out ten a

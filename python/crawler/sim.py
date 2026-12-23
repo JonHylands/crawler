@@ -338,12 +338,12 @@ class SimServo:
 
 
 class SimIMU:
-    """BNO085 in RVC mode: yaw in its own frame (zero where it powered up), sign reversed from compass."""
+    """BNO085 in RVC mode: yaw in its own frame (zero where it powered up); mounted as the config says."""
 
-    def __init__(self, physics, rng, yaw_sign, noise=0.3, drift_per_s=0.01):
+    def __init__(self, physics, rng, config, noise=0.3, drift_per_s=0.01):
         self.p = physics
         self.rng = rng
-        self.sign = yaw_sign
+        self.c = config
         self.frame = rng.uniform(-180, 180)
         self.noise = noise
         self.drift_per_s = drift_per_s
@@ -351,10 +351,12 @@ class SimIMU:
 
     def update(self):
         heading = self.p.heading + self.frame + self.drift_per_s * self.p.t + self.rng.gauss(0, self.noise)
-        yaw = wrap180(heading) * self.sign
+        yaw = wrap180(heading) * self.c.imu_yaw_sign
         self.yaw_centi = int(round(wrap180(yaw) * 100))
-        self.pitch_centi = int(round((self.p.pitch + self.rng.gauss(0, 0.5)) * 100))
-        self.roll_centi = int(round((self.p.roll + self.rng.gauss(0, 0.5)) * 100))
+        pitch = self.p.pitch + self.c.imu_pitch_level + self.rng.gauss(0, 0.5)
+        roll = self.p.roll + self.c.imu_roll_level + self.rng.gauss(0, 0.5)
+        self.pitch_centi = int(round(pitch * self.c.imu_pitch_sign * 100))
+        self.roll_centi = int(round(roll * self.c.imu_roll_sign * 100))
 
     def age_ms(self):
         return 8
@@ -677,7 +679,7 @@ class SimCrawler:
         self.steering_servo, self.motor_servo = SimServo(), SimServo()
         self.rc_steering, self.rc_throttle = SimDecoder(), SimDecoder()
         p, c, r = self.physics, self.course, self.rng
-        self.imu = SimIMU(p, r, config.imu_yaw_sign)
+        self.imu = SimIMU(p, r, config)
         # The VL6180X sees about 25 degrees, and reads what the real one read on the bench.
         front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 1.5, 25.0, front_reading)
         back = [SimRange(p, c, r, b, forward - REAR_BEHIND, 1.3, 0xFFFF, 8, 20)

@@ -80,7 +80,8 @@ class CrawlerPlatform(Platform):
         self.last_state = state
         pitch = roll = 0.0                # (without the IMU it can't watch its tilt)
         if state.flag(ct.FLAG_IMU_OK):
-            pitch, roll = self.c.imu_pitch_sign * state.pitch, self.c.imu_roll_sign * state.roll
+            pitch = self.c.imu_pitch_sign * state.pitch - self.c.imu_pitch_level
+            roll = self.c.imu_roll_sign * state.roll - self.c.imu_roll_level
         ranges = self.ranges(state)
         detections, sectors = ([], [])
         if self.perception is not None:

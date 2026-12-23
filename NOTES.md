@@ -25,6 +25,17 @@ the IMU; the front VL6180X.
   the gyro act anyway?), look at the GT5's own channel display, and check its trim (1310 isn't centre).
 - **IMU:** yaw grows clockwise with the chip side up. A disturbed plug froze it until a power cycle
   (the STM32 can't reset it): use plugs that lock.
+  On the robot (2026-12-23, top of the pole, chip side up, X left, Y back): nose up reads - pitch and
+  left side up reads - roll, so both signs are -1; clockwise is still + yaw. It held within 0.1 degree at
+  rest, and came back within 0.3 after a quarter turn. Standing level it reads 1.2 nose up and 2.5
+  left side down (two readings, turned 180 in between; the floor was only 0.3 of it), taken off by
+  `imu_pitch_level` and `imu_roll_level`. Lifting the robot and setting it down moves that by up to 0.6.
+  The IMU's pole is fixed only to the back of the chassis. Jon's phone level says the pole is upright
+  within 0.2 degrees both ways, so the tilt is in the IMU's own mounting on top of it (or the chip),
+  and taking it off is right. To do: once all the weight is on, measure again, and check the camera's
+  own tilt against a flat floor.
+- **To look into:** `read_state` doesn't catch a serial port error (seen when two programs shared the
+  port), so a loose USB plug may stop the controller.
 - **Front VL6180X,** recessed 5 mm in the bumper, white card, by hand with a ruler. (Its driver set
   the early convergence limit 256 times too high, so it saw nothing past about 6 cm: fixed.)
 
@@ -475,8 +486,7 @@ needs real driving (Crawler isn't drivable yet).
     steeper ones, with nothing tipped; the worst lean was 25, beside a 45 degree hill. Just over the limit
     (33) it takes 2 to 3 minutes to get round a 10 m hill. Its tipping angle (35) and grip (40) are guesses.
   - To do on the robot: tilt it sideways by hand to the tipping point and read the IMU, then set
-    `max_lean` well under that and raise `max_climb`. Check the signs first
-    (`imu_pitch_sign`, `imu_roll_sign`, README): with either wrong it steers the wrong way on a slope.
+    `max_lean` well under that and raise `max_climb`.
   - **Ledges (Jon, 2026-12-22, to be tried on the robot).** A kerb drop doesn't bother it. It can
     probably climb a vertical 100 mm ledge, but only with a blip of throttle when the rear tyres are
     2 to 3 inches from it, to get them up and over. More than about 10 degrees off vertical, it should

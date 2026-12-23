@@ -73,8 +73,13 @@ class CrawlerConfig:
     counts_per_metre: float = 1270.0
     encoder_sign: int = 1               # GUESS: +1 if forward counts up
     imu_yaw_sign: int = 1               # measured 2026-12-21, chip side up: RVC yaw grows clockwise (upside down: -1)
-    imu_pitch_sign: int = 1             # GUESS: + is nose up
-    imu_roll_sign: int = 1              # GUESS: + is right side down
+    # Measured by hand on the robot, 2026-12-23: chip side up, its X pointing left and its Y back.
+    imu_pitch_sign: int = -1            # so that + is nose up (nose up read -31)
+    imu_roll_sign: int = -1             # so that + is right side down (left side up read -38)
+    # What it reads (signs applied) with the robot standing on level ground: taken off every reading.
+    # Measured 2026-12-23: the average of two readings, the robot turned 180 degrees in between.
+    imu_pitch_level: float = 1.2
+    imu_roll_level: float = -2.5
     steering_sign: int = 1              # GUESS: +100 steers right
     steering_trim: float = 0.0          # -100..100 units added to every steering command
     max_steering: float = 100.0         # the most steering the servo should be asked for

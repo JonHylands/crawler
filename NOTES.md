@@ -72,8 +72,6 @@ the IMU; the front VL6180X.
 - Encoder: magnet back on the motor shaft (it counted both ways in an earlier build), then its sign
   and `counts_per_metre`.
 - Servo, then the motor, wheels off the ground.
-- The WeAct board folder this MicroPython was built from (`pins.csv`, `mpconfigboard.h`): Jon has it
-  on a backup drive. Put it in this repo, to be able to build it again.
 
 ### Run tracking, video and the URC trigger (designed 2026-12-18)
 
@@ -230,11 +228,11 @@ URC already does hold-to-run (`MissionRun` in `robot_session.py`): keep its logi
 ### Rebuilding the STM32's MicroPython (benched 2026-12-23, Jon: not now)
 
 The board's MicroPython is `stm32f405/firmware/WeActStudio_F405RG-1.22.0.dfu`, found in the backup
-of Jon's web page. The board definition it was built from (`WeActStudio_F405RG`, in
-`~/dev/micropython` on the old machine) is lost: it isn't on the old machine's backup SSD either.
-It could be remade from WeAct's published files for the board (check the crystal against their
-schematic), with MicroPython's `WEACT_F411_BLACKPILL` as a model and the pins the .dfu offers (see
-`stm32f405/README.md`), adding C14 and C15 so `crystal_pin.py` can go. Its first build: against
+of Jon's web page. The board definition it was built from was lost, but is remade in
+`stm32f405/firmware/WeActStudio_F405RG` (2026-12-23): WeAct's published one with a single change, UART4
+on C10 and C11 instead of A0 and A1 (the encoder's pins). That matches the .dfu's pin names and every
+interface's pins. Not built yet. When it is, add C14 and C15 to `pins.csv` so `crystal_pin.py` can go.
+Its first build: against
 current MicroPython or 1.22 (`crawler.flash` expects 1.22's mpy-cross); no ST7789 module, which
 the old build instructions used but this firmware doesn't have. A match: the same banner and pins,
 and the `*_test.py` scripts passing on the robot.

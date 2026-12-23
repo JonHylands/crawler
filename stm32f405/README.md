@@ -24,9 +24,29 @@ files on by hand: they'd be loaded instead of the compiled ones.
 ## MicroPython itself
 
 The board runs `firmware/WeActStudio_F405RG-1.22.0.dfu`: "MicroPython v1.22.0-dirty on
-2024-03-04; WeActStudio_F405RG with STM32F405RG". It's the only copy left; the board definition it
-was built from is lost. Its pins are PA0-PA7, PA9, PA10, PA13-PA15, PB0-PB15, PC0-PC7, PC13, LED
-and SD_SW (no C14 or C15: hence `crystal_pin.py`). It has no ST7789 module. A new or wiped board
+2024-03-04; WeActStudio_F405RG with STM32F405RG". It's the only copy left. Its
+board definition is remade in `firmware/WeActStudio_F405RG`: [WeAct's own](https://github.com/WeActStudio/WeActStudio.STM32F4_64Pin_CoreBoard/tree/master/Examples/STM32F405/mpy/WeActStudio_F405RG)
+with UART4 moved from A0 and A1 to C10 and C11. It hasn't been built yet. Its pins are PA0-PA7, PA9, PA10, PA13-PA15, PB0-PB15, PC0-PC7, PC13, LED
+and SD_SW (no C14 or C15: hence `crystal_pin.py`). It has no ST7789 module.
+
+The pins its interfaces use, read out of the .dfu's compiled code (2026-12-23):
+
+| | Pins | On Crawler |
+|---|---|---|
+| UART1 | TX B6, RX B7 | the Pi |
+| UART2 | TX A2, RX A3 (CTS A0, RTS A1) | |
+| UART3 | TX B10, RX B11 (CTS B13, RTS B14) | |
+| **UART4** | **TX C10, RX C11** | the ESP32. WeAct's are A0 and A1, which are Crawler's encoder |
+| UART6 | TX C6, RX C7 | the IMU |
+| I2C1 | SCL B6, SDA B7 | |
+| I2C2 | SCL B10, SDA B11 | the range sensors |
+| SPI1 | NSS A4, SCK A5, MISO A6, MOSI A7 | |
+| SPI2 | NSS B12, SCK B13, MISO B14, MOSI B15 | |
+| CAN1, CAN2 | B8 and B9, B12 and B13 | |
+| SD card | C8-C12, D2; card detect A8 | |
+| LED, button | B2, C13 | C13 is the back left sensor's shutdown |
+
+UART5, I2C3 and SPI3 aren't set up. A new or wiped board
 needs it before `crawler.flash`:
 
     # hold BOOT0, press reset (or plug in), let go: the board shows up as a DFU device
@@ -35,8 +55,7 @@ needs it before `crawler.flash`:
     # reset; it comes back as a MicroPython serial port
 
 It writes only MicroPython's own flash sectors, so files already in `/flash` usually stay; a new
-board has none, so then run `python3 -m crawler.flash`. To rebuild it, a board definition could be
-remade from WeAct's published files and the pin list above (`NOTES.md`).
+board has none, so then run `python3 -m crawler.flash`. To rebuild it, see `NOTES.md`.
 
 Leave the SD card slot empty: it shares C10 and C11 with the ESP32 link (UART4). With USB and the
 battery both connected, switch SW_ELECTRONICS off, since the board's 5 V would join the two supplies.

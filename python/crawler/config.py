@@ -95,8 +95,13 @@ class CrawlerConfig:
     rear_offsets: tuple = (0.029, 0.0, 0.029)   # CAD: each one this far ahead of the centre one (m); the
                                         # sides are also 12.5 mm off the centreline, too little to matter
     camera_ahead: float = 0.22          # roughly measured: the OAK-D's front, ahead of the rear axle (m)
-    camera_height: float = 0.1935       # measured 2026-12-22, at rest: the OAK-D's lens above the ground (m)
-    camera_tilt: float = 0.0            # level, by its printed mount (Jon): its pitch on the robot (degrees, + up)
+    camera_height: float = 0.197        # measured 2026-12-23, at rest: the OAK-D's lens above the ground (m)
+    # Its pitch on the robot (degrees, + up): 1.6 up on the kitchen floor by a phone level and by the
+    # grout lines in its picture, with the IMU reading 0.4 nose up (2026-12-23).
+    camera_tilt: float = 1.2
+    # Its depth lenses have moved since it was calibrated: uncorrected, a wall 2.76 m away read 3.47.
+    # Set so that it reads right (2026-12-23). 0 once the camera is recalibrated.
+    camera_stereo_yaw: float = 0.304
     camera_y_down: bool = False         # DepthAI v2 reports y up (python3 -m crawler.oak checks it)
     camera_view: str = 'crop'           # the detector's preview: 'crop' (~40 deg) or 'full' (~69 deg)
     camera_record: bool = True          # the camera can record video and depth (Record RC does)

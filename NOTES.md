@@ -67,7 +67,7 @@ the IMU; the front VL6180X.
   the cone detector together over USB 3 through the hub, none dropped. CPU 3%, 5 V never under 4.90, no
   throttling; the STM32 read at the same time (549 reads, no errors). 60 MB a minute of video, 20 of
   depth. The battery and rails aren't in view. Its Python is `~/crawler-venv` (DepthAI 2.34). To look
-  into: once, the depth grid was 1.1 s old. Still to do: open ground, real cones, and a taped distance.
+  into: once, the depth grid was 1.1 s old. Still to do: open ground and real cones.
 
 **To do:**
 - Move the adapter to the Pi, push the code there (`git push robot main`) and repeat the link test.
@@ -442,9 +442,24 @@ needs real driving (Crawler isn't drivable yet).
   ahead of the centre one and 12.5 mm either side of the middle. Still needed: how far the centre one
   is behind the rear axle. Jon is remodelling the front bumper for the new chassis rails, so
   `front_ahead`, `front_offset`, `length` and the front sensor's depth in the bumper wait for that.
-- **Camera: 193.5 mm to the lens, measured at rest, and very close to level (2026-12-22)**, on a
-  printed mount fixed to the chassis. Check the height again with the battery and everything else
-  aboard, and the tilt with the camera running. Level, an 18-inch cone is wholly in the detector's
+- **The OAK-D's stored calibration is out (found 2026-12-23).** Its depth lenses have moved, by about
+  0.3 degrees, so it read too far, and more so further away. `camera_stereo_yaw` (0.304, set at the
+  first distance only) corrects it as the camera starts; nothing is written to the camera.
+  | Tape (from the camera's face) | Uncorrected | Corrected |
+  |---|---|---|
+  | 2.76 m (108.5 in, kitchen drawers) | 3.47 m | 2.76 m |
+  | 6.16 m (242.5 in, fireplace brick) | 11.3 m | 6.0 to 6.2 m |
+
+  Not perfect: on the floor 1.2 to 1.9 m away it read 4 to 8% nearer than the tiles (329 mm) say, it put
+  the lens at 210 to 220 mm where a ruler says 197, and it matches fewer points than without. (The tiles
+  in its picture say 217 to 222 too: not explained.) To do: recalibrate it with Luxonis's printed board. That
+  overwrites what's stored on the camera, and it has no factory copy: save it first, and ask Jon. Then
+  set `camera_stereo_yaw` to 0, and tape 1, 3 and 6 m. Smooth plain floors give it almost no depth.
+  Far depth comes in steps (5.63, 6.76, 8.45 m): subpixel mode would make them finer, not tried in the
+  pipeline (it did work on its own).
+- **Camera: 197 mm to the lens (2026-12-23), 1.2 degrees up on the robot,** by a phone level and by the grout
+  lines in its picture (1.6 up, the IMU at 0.4), on a printed mount fixed to the chassis. Check both
+  again with everything aboard. Level, an 18-inch cone is wholly in the detector's
   view from 0.7 m, and the ground from 0.5 m; closer, the cone's top is cut off and the detector may
   lose it. The back of its mount is 120 to 125 mm behind the front axle and the camera is 16 mm
   thick, so `camera_ahead` is 0.22 (if the camera's back is at the mount's back: check it). From

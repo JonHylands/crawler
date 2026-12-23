@@ -161,6 +161,25 @@ def build_pipeline(dai, settings):
     return pipeline
 
 
+def turn(rotation, degrees):
+    """A 3 x 3 rotation matrix (rows), turned this much more about the camera's upright axis."""
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    x, y, z = rotation
+    return [[c * a + s * b for a, b in zip(x, z)], list(y), [c * b - s * a for a, b in zip(x, z)]]
+
+
+def correct_stereo(dai, device, pipeline, degrees):
+    """Use the camera's stored calibration with its right depth lens turned by `degrees`, for this run
+    only (nothing is written to the camera). A lens that has moved a third of a degree since the
+    calibration puts something 2.8 m away at 3.4."""
+    left, right = dai.CameraBoardSocket.CAM_B, dai.CameraBoardSocket.CAM_C
+    calibration = device.readCalibration()
+    m = calibration.getCameraExtrinsics(left, right)
+    calibration.setCameraExtrinsics(left, right, turn([row[:3] for row in m[:3]], degrees), [row[3] for row in m[:3]],
+                                    calibration.getCameraTranslationVector(left, right, True))
+    pipeline.setCalibrationData(calibration)
+
+
 def _camera_process(conn, settings):
     signal.signal(signal.SIGINT, signal.SIG_IGN)      # Ctrl-C reaches us too: finish the files first
     said = queue.SimpleQueue()                        # the recorder's thread mustn't use the pipe
@@ -190,8 +209,12 @@ def _camera_process(conn, settings):
 
 def _run_camera(dai, conn, settings, pipeline, recorder, said):
     model, record, parent = settings.get('model'), settings.get('record'), os.getppid()
-    depth_header = {'width': DEPTH_WIDTH, 'height': DEPTH_HEIGHT}
-    with dai.Device(pipeline) as device:
+    stereo_yaw = settings.get('stereo_yaw', 0.0)
+    depth_header = {'width': DEPTH_WIDTH, 'height': DEPTH_HEIGHT, 'stereo_yaw': stereo_yaw}
+    with dai.Device() as device:
+        if stereo_yaw:
+            correct_stereo(dai, device, pipeline, stereo_yaw)
+        device.startPipeline(pipeline)
         intrinsics = None
         if model is not None:
             w, h = model['width'], model['height']
@@ -278,19 +301,20 @@ class OAKPerception(Perception):
 
     camera_height, tilt: the lens above the ground (m) and its pitch on the robot (degrees, + up).
     y_down: how this DepthAI reports y (v2: up, so False). view: 'crop' or 'full' (see above).
+    stereo_yaw: a correction to the camera's own calibration, degrees (correct_stereo).
     cones: False runs the depth grid only. cone_height: m (RoboMagellan's are 18 inches)."""
 
     STALE_S = 0.5
 
     def __init__(self, camera_height=0.30, tilt=-8.0, step=0.10, max_slope=30.0, y_down=False, view='crop', cones=True,
                  model_dir=MODEL_DIR, cone_height=0.46, min_confidence=None, fps=20, ready_timeout=20.0,
-                 record=False):
+                 record=False, stereo_yaw=0.0):
         self.camera_height = camera_height
         self.step, self.max_slope = step, max_slope      # perception.depth_sectors
         self.tilt = tilt
         self.y_down = y_down
         self.cone_height = cone_height
-        settings = {'view': view, 'fps': fps, 'record': record}
+        settings = {'view': view, 'fps': fps, 'record': record, 'stereo_yaw': stereo_yaw}
         self.record = record
         self.model = None
         if cones:
@@ -394,13 +418,15 @@ class OAKPerception(Perception):
 
     def close(self):
         failed = self.failed
+        give_up = time.monotonic() + (2.0 if failed else 12.0)
         try:
             self.parent.send(('quit',))        # it finishes the files first
-            self.process.join(2.0 if failed else 12.0)
-            while self.parent.poll():
-                self._message(self.parent.recv())
+            while time.monotonic() < give_up:  # keep reading: with the pipe full it never gets to "quit"
+                if self.parent.poll(0.1):
+                    self._message(self.parent.recv())
         except (OSError, EOFError):
             pass                               # (it ends the pipe as it goes: not a failure)
+        self.process.join(max(0.1, give_up - time.monotonic()))
         self.failed = failed or 'closed'
         self.process.terminate()
         self.parent.close()
@@ -420,12 +446,13 @@ def main(argv=None):
     parser.add_argument('--y-down', action='store_true')
     parser.add_argument('--tilt', type=float, default=CONFIG.camera_tilt)
     parser.add_argument('--height', type=float, default=CONFIG.camera_height)
+    parser.add_argument('--stereo-yaw', type=float, default=CONFIG.camera_stereo_yaw)
     args = parser.parse_args(argv)
     if args.fetch:
         fetch_model()
         return
     oak = OAKPerception(camera_height=args.height, tilt=args.tilt, y_down=args.y_down, view=args.view,
-                        cones=not args.no_cones)
+                        cones=not args.no_cones, stereo_yaw=args.stereo_yaw)
     print('intrinsics', oak.intrinsics, 'detector fov', oak.detect_fov)
     try:
         while True:

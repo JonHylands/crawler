@@ -315,9 +315,10 @@ class SimEncoder:
     def __init__(self, physics, counts_per_metre, sign):
         self.p = physics
         self.k = counts_per_metre * sign
+        self.start = 0.0                  # the wheels' distance when the board started
 
     def value(self):
-        return int(round(self.p.wheel_distance * self.k)) % (1 << 31)
+        return int(round((self.p.wheel_distance - self.start) * self.k)) % (1 << 31)
 
 
 class SimDecoder:
@@ -348,6 +349,10 @@ class SimIMU:
         self.noise = noise
         self.drift_per_s = drift_per_s
         self.pitch_centi = self.roll_centi = self.yaw_centi = 0
+
+    def restart(self):
+        """It lost power: its yaw starts again from 0 as it faces now."""
+        self.frame = -self.p.heading - self.drift_per_s * self.p.t
 
     def update(self):
         heading = self.p.heading + self.frame + self.drift_per_s * self.p.t + self.rng.gauss(0, self.noise)
@@ -642,6 +647,8 @@ class FirmwareSerial:
         self.buffer.clear()
 
     def write(self, data):
+        if self.board is None:                    # it has no power
+            return len(data)
         self.uart.feed(data)
         self.board.service()
         self.buffer += self.uart.take()
@@ -672,10 +679,7 @@ class SimCrawler:
         text_log.configure(clock=self.clock)      # the text log on sim time, as the cycle log is
         self.course = Course(self.world)
         self.physics = CrawlerPhysics(self.course, self.world['start'], self.rng)
-        self.firmware = Firmware(self.clock, echo=echo_firmware)
-        fw = self.firmware
-        urc = fw.module('urc_link').URCLink(4)
-        device = fw.module('bus_device').BusDevice(1, urc)
+        self.echo_firmware = echo_firmware
         self.steering_servo, self.motor_servo = SimServo(), SimServo()
         self.rc_steering, self.rc_throttle = SimDecoder(), SimDecoder()
         p, c, r = self.physics, self.course, self.rng
@@ -684,10 +688,11 @@ class SimCrawler:
         front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 1.5, 25.0, front_reading)
         back = [SimRange(p, c, r, b, forward - REAR_BEHIND, 1.3, 0xFFFF, 8, 20)
                 for b, forward in zip(config.rear_bearings, config.rear_offsets)]
-        self.board = fw.module('crawler_board').CrawlerBoard(
-            urc, device, SimEncoder(p, config.counts_per_metre, config.encoder_sign), self.rc_steering, self.rc_throttle,
-            self.steering_servo, self.motor_servo, self.imu, front, back, read_battery=lambda: 74)
-        self.serial = FirmwareSerial(fw.uart(1), self.board)
+        self.encoder = SimEncoder(p, config.counts_per_metre, config.encoder_sign)
+        self.range_sensors = front, back
+        self.board_on_at = None                   # when it gets its power back (None: it's on)
+        self.start_board(self.clock)
+        self.serial = FirmwareSerial(self.firmware.uart(1), self.board)
         frame = LocalFrame(*SIM_ORIGIN)
         gps_cfg = self.world['gps']
         self.gps = SimGPS(p, r, frame, self.clock, gps_cfg.get('bias', (0.0, 0.0)), gps_cfg.get('noise', 1.0),
@@ -695,20 +700,53 @@ class SimCrawler:
         self.camera = SimCamera(p, c, r, fov=camera_fov)      # the detector's view (oak.py: crop ~40)
         self.stm32 = STM32Board(BioloidMaster(self.serial))
         self.platform = CrawlerPlatform(self.stm32, self.gps, self.camera, web=web, config=config, clock=self.clock)
-        self.urc = urc_script(fw.uart(4), self.clock) if urc_script else None
+        self.urc = urc_script(self.firmware.uart(4), self.clock) if urc_script else None
         self.next_board = 0.0
         self.path = []
         self.platform.sim_log = SimLog(self)
 
+    def start_board(self, clock):
+        self.firmware = Firmware(clock, echo=self.echo_firmware)
+        fw = self.firmware
+        urc = fw.module('urc_link').URCLink(4)
+        device = fw.module('bus_device').BusDevice(1, urc)
+        front, back = self.range_sensors
+        self.board = fw.module('crawler_board').CrawlerBoard(
+            urc, device, self.encoder, self.rc_steering, self.rc_throttle,
+            self.steering_servo, self.motor_servo, self.imu, front, back, read_battery=lambda: 74)
+
+    def cut_power(self, seconds, imu=True):
+        """The electronics lose power for this long (imu=False: only the STM32 resets)."""
+        self.board = self.serial.board = None
+        self.board_on_at = self.clock() + seconds
+        self.imu_lost_power = imu
+        self.motor_servo.position(1500)           # no signal: the ESC stops
+        self.steering_servo.position(1500)
+
+    def power_back(self):
+        started = self.board_on_at
+        self.board_on_at = None
+        self.encoder.start = self.physics.wheel_distance
+        if self.imu_lost_power:
+            self.imu.restart()
+        self.start_board(lambda: self.clock() - started)
+        self.serial.uart, self.serial.board = self.firmware.uart(1), self.board
+        if self.urc is not None:
+            self.urc.uart = self.firmware.uart(4)
+
     def step_physics(self):
         self.physics.step(self.PHYSICS_DT, self.motor_servo.pulse_us, self.steering_servo.pulse_us)
         self.clock.advance(self.PHYSICS_DT)
+        if self.board_on_at is not None and self.clock() >= self.board_on_at:
+            self.power_back()
         if self.clock() >= self.next_board:
             self.next_board += self.BOARD_DT
-            self.board.control_cycle()
+            if self.board is not None:
+                self.board.control_cycle()
         if self.urc is not None:
             self.urc.update()
-        self.board.service()
+        if self.board is not None:
+            self.board.service()
 
     def advance(self, seconds):
         end = self.clock() + seconds

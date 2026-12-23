@@ -10,7 +10,7 @@ import queue
 import time
 
 from autonomy.engine import Intent
-from autonomy.geometry import wrap360
+from autonomy.geometry import heading_difference, wrap180, wrap360
 from autonomy.log import log
 from autonomy.robot import Platform
 from autonomy.world import Sensors, RangeReading
@@ -19,7 +19,7 @@ from . import control_table as ct
 from .bioloid import BusError
 from .config import PROFILE, CONFIG, front_gap
 from .motion import AckermannModel
-from .stm32 import encoder_delta
+from .stm32 import encoder_delta, restarted
 
 # The car from above, for the run viewer's map (mm): the pose's point is the rear axle.
 WHEELBASE_MM = 324                  # Meus Racing links on the Capra (stock: 313)
@@ -54,6 +54,10 @@ class CrawlerPlatform(Platform):
         self.odometer = 0.0
         self.speed = 0.0
         self.last_time_ms = None
+        self.board_restarted = False      # found on this tick
+        self.last_yaw = None              # the IMU's own, + clockwise
+        self.yaw_shift = 0.0              # added to it, so a restart doesn't turn the robot
+        self.yaw_unsure = False           # restarted: is the next yaw in the old frame or a new one?
         self.last_command_t = None
         self.bus_failures = 0
         self.last_heard = clock()         # when the STM32 last answered
@@ -73,6 +77,7 @@ class CrawlerPlatform(Platform):
     def read(self):
         t = self.clock()
         state = self.board.read_state()
+        self.board_restarted = False
         if state is None:
             self.bus_failures += 1
             state = self.last_state
@@ -81,8 +86,13 @@ class CrawlerPlatform(Platform):
             mode = 'STOPPED'              # no word from the STM32: assume the worst
         else:
             mode = state.mode_name
+            now = self.clock()
+            self.board_restarted = self.last_time_ms is not None and restarted(
+                state.time_ms, self.last_time_ms, now - self.last_heard)
+            if self.board_restarted:
+                self.after_restart(state)
             self.update_odometry(state)
-            self.last_heard = self.clock()
+            self.last_heard = now
             if self.board_event is not None:      # before any command makes it think all is well
                 self.tell_board(self.board_event)
         self.last_state = state
@@ -97,9 +107,34 @@ class CrawlerPlatform(Platform):
             for s in sectors:
                 s.ahead = self.c.camera_ahead
         fix = self.gps.poll() if self.gps is not None else None
-        yaw = wrap360(self.c.imu_yaw_sign * state.yaw) if state.flag(ct.FLAG_IMU_OK) else None
+        yaw = self.heading(state.yaw) if state.flag(ct.FLAG_IMU_OK) else None
         return Sensors(t, mode, yaw, pitch, roll, self.odometer, self.speed,
                        ranges + sectors, detections, fix, state.voltage or None, self.steering(state))
+
+    def after_restart(self, state):
+        """The STM32 lost power, or reset, and is running again: its encoder count starts from 0, and so
+        does the IMU's yaw if it lost power too. Carry on from the last ones, so the robot doesn't seem
+        to jump. What it did while the board was off isn't known: the GPS puts that right in time."""
+        log('The STM32 has restarted: the position goes on from where it was', 'Crawler')
+        if abs(encoder_delta(state.encoder, 0)) < abs(encoder_delta(state.encoder, self.last_encoder)):
+            self.last_encoder = 0             # (what it has counted since it started still counts)
+        self.last_time_ms = None              # no speed from this one
+        self.speed = 0.0
+        self.yaw_unsure = True
+        # It comes back with no mission, so the transmitter would drive: a mission is on, so hold it.
+        if self.last_state.urc_state != ct.URC_STATE_IDLE and self.board_event is None:
+            self.board_event = ct.URC_STATE_PAUSED
+
+    def heading(self, yaw):
+        """The IMU's yaw as compass degrees, in one frame for the whole run."""
+        yaw = self.c.imu_yaw_sign * yaw
+        if self.yaw_unsure:
+            self.yaw_unsure = False
+            # Nearer 0 than where it was: the IMU has started again too, from 0.
+            if self.last_yaw is not None and abs(wrap180(yaw)) < abs(heading_difference(yaw, self.last_yaw)):
+                self.yaw_shift += self.last_yaw
+        self.last_yaw = yaw
+        return wrap360(yaw + self.yaw_shift)
 
     def update_odometry(self, state):
         if self.last_encoder is not None:
@@ -139,6 +174,8 @@ class CrawlerPlatform(Platform):
     # -- the link to the STM32 --
 
     def trouble(self):
+        if self.board_restarted:
+            return 'The STM32 restarted'
         quiet = self.clock() - self.last_heard
         return 'Nothing from the STM32 for {:.1f} s'.format(quiet) if quiet > self.LOST_S else None
 

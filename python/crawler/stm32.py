@@ -11,6 +11,7 @@ from . import control_table as ct
 from .bioloid import BusError
 
 ENCODER_MODULO = 1 << 31
+TICKS_MODULO = 1 << 30            # MicroPython's ticks_ms
 
 
 @dataclass
@@ -137,3 +138,10 @@ def encoder_delta(new, old):
     """Counts moved between two raw encoder readings (TIM5 wraps at 2**31)."""
     d = (new - old) % ENCODER_MODULO
     return d - ENCODER_MODULO if d >= ENCODER_MODULO // 2 else d
+
+
+def restarted(time_ms, last_ms, elapsed_s):
+    """Has the board started again between two readings `elapsed_s` apart? Its clock, which counts
+    from when it started, has then gone back, or on by less than the time that passed."""
+    ran_ms = (time_ms - last_ms) % TICKS_MODULO
+    return ran_ms >= TICKS_MODULO // 2 or ran_ms < elapsed_s * 990 - 1000

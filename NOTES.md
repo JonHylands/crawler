@@ -41,9 +41,14 @@ the IMU; the front VL6180X.
   itself, as before, and the Pi reconnects when the plug is back. After 2 s without the STM32, for any
   reason, the mission pauses until the URC says go: somebody's hands may be there. RC driving goes on.
   Tried on the robot with no mission running: out for 6.6 s and 1.5 s, and it reconnected by
-  itself both times. The GPS reader finds its plug again too (tested with a stand-in only). Not handled: the
-  STM32 restarting in mid-mission (its encoder count and the IMU's yaw start again from 0, so the
-  position would jump). End the mission and start again if the electronics lose power.
+  itself both times. The GPS reader finds its plug again too (tested with a stand-in only).
+- **The STM32 restarting in mid-mission (2026-12-23, simulator only).** Its encoder count and the IMU's yaw
+  start again from 0. The Pi notices (the STM32's clock went back) and carries the position and heading on
+  from where they were, and the mission pauses until the URC says go. Anything the robot did while the
+  power was off is missed, until GPS puts it right: if it was turned by hand, end the mission and start
+  again. To do on the robot, motor switch off: the electronics switch off and on during a mission.
+- **To look into:** on 2026-12-23 the Pi took over two minutes to shut down (8 s before). See its log
+  (`journalctl -b -1 -e`).
 - **Front VL6180X,** recessed 5 mm in the bumper, white card, by hand with a ruler. (Its driver set
   the early convergence limit 256 times too high, so it saw nothing past about 6 cm: fixed.)
 

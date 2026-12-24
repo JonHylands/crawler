@@ -460,6 +460,11 @@ needs real driving (Crawler isn't drivable yet).
   in its picture say 217 to 222 too: not explained.) To do: recalibrate it with Luxonis's printed board. That
   overwrites what's stored on the camera, and it has no factory copy: save it first, and ask Jon. Then
   set `camera_stereo_yaw` to 0, and tape 1, 3 and 6 m. Smooth plain floors give it almost no depth.
+  **On hold (2026-12-24), set up but not run:** Luxonis's script is on the laptop, in `~/oak-calibration`, with
+  the camera plugged into the laptop and the pattern (`patterns/monitor-32in-4k.png`, 17 x 9 squares) full
+  screen on the desktop's 32 in monitor. Left to do: install `80-movidius.rules` there (needs sudo), run
+  `env/bin/python save_calibration.py`, then `./calibrate.sh SQUARE_CM` with the square as measured on the
+  screen (about 3.94 to 4.0), and take about 23 pictures. Pressing S writes to the camera if it passes.
   Far depth comes in steps (5.63, 6.76, 8.45 m): subpixel mode would make them finer, not tried in the
   pipeline (it did work on its own).
 - **Camera: 197 mm to the lens (2026-12-23), 1.2 degrees up on the robot,** by a phone level and by the grout

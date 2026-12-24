@@ -118,7 +118,6 @@ the IMU; the front VL6180X.
   leaning away from the bumper), and see how far a touch pushes it.
 - With the encoder 5% out, the park course's robot sometimes tries a decoy six times and misses the
   cone near it (1 run in 4 or so; the old touch did it too). It never claims to have touched it.
-- Rear VL53L1X: find or make them. They're the first real test of the C14 and C15 pins.
 - Encoder: magnet back on the motor shaft (it counted both ways in an earlier build), then its sign
   and `counts_per_metre`.
 - Servo, then the motor, wheels off the ground.
@@ -444,9 +443,8 @@ needs real driving (Crawler isn't drivable yet).
   dimensions and turning radius, the camera's position, the encoder's counts per metre (the "Drive
   5 m" mission is for this), the encoder, IMU yaw and steering signs, and the GPS port. The rear
   range sensors' mount is settled (CAD, 2026-12-22): -135, 180 and +135 degrees, the side ones 29 mm
-  ahead of the centre one and 12.5 mm either side of the middle. Still needed: how far the centre one
-  is behind the rear axle. Jon is remodelling the front bumper for the new chassis rails, so
-  `front_ahead`, `front_offset`, `length` and the front sensor's depth in the bumper wait for that.
+  ahead of the centre one and 12.5 mm either side of the middle.
+  The centre one's face will be about 90 mm behind the rear axle (check it once fitted).
 - **The OAK-D's stored calibration is out (found 2026-12-23).** Its depth lenses have moved, by about
   0.3 degrees, so it read too far, and more so further away. `camera_stereo_yaw` (0.304, set at the
   first distance only) corrects it as the camera starts; nothing is written to the camera.
@@ -472,12 +470,22 @@ needs real driving (Crawler isn't drivable yet).
   again with everything aboard. Level, an 18-inch cone is wholly in the detector's
   view from 0.7 m, and the ground from 0.5 m; closer, the cone's top is cut off and the detector may
   lose it. The back of its mount is 120 to 125 mm behind the front axle and the camera is 16 mm
-  thick, so `camera_ahead` is 0.22 (if the camera's back is at the mount's back: check it). From
+  thick, so `camera_ahead` is 0.235 (if the camera's back is at the mount's back: check it). From
   there the front tyres, shocks or bumper may be in its view: the depth grid would see an obstacle.
-- **Front bumper: being redesigned for the new chassis rails (2026-12-22).** It will be 78 mm wide with
-  the rails; the front tyres are about 160 mm apart on the inside. The old one was level with the
-  front of the tyres, about 0.385 m ahead of the rear axle, so the 0.34 in the code is too small:
-  replace it (`front_ahead`, `front_offset`, the sim's `BUMPER_AHEAD` and body) with the new one's.
+- **Front bumper: fitted, with its sensor plugged in (2026-12-24).** Jon measured 398 mm from the rear axle
+  to the front of the tyres (against a wall), which stick out 12 mm past the bumper: so its face is at 386.
+  The sensor is still 5 mm back in the bumper, so `FRONT_READINGS` stands (check it again with a card).
+  495 mm overall, from the tyres to the back of the GPS box, 97 mm behind the rear axle. The bumper is
+  78 mm wide, the tyres about 160 mm apart inside: a cone met straight on should reach the bumper first,
+  but one off to a side may meet a tyre. Watch for it with a real cone.
+- **The wheelbase is 339 mm (Jon measured it, 2026-12-24),** not 324. With the 398 mm above it fits the 4.75 in
+  tyres: Jon measured 120 mm front to back, a bit less top to bottom, squashed by the weight. So do the encoder's
+  roll test with everything aboard: expect a few percent more counts a metre than 1270.
+- The GPS box will stick out about 7 mm behind the centre rear sensor's face (estimated): check that it
+  isn't in the sensor's view (27 degrees) once it's fitted.
+- **Left to build (2026-12-24):** the encoder's magnet on the motor shaft, with a new mount holding its board
+  1 mm away, from the chassis rail (Jon has the old mount's CAD); long leads and plugs on the three rear
+  VL53L1X, then fit them. Try the centre one first: it's the first test of C14.
 - **Crawler is fast: about 4 m/s flat out** (worked out from 2300 KV, 3S and about 40:1; Jon says it
   outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
   Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.
@@ -541,9 +549,9 @@ needs real driving (Crawler isn't drivable yet).
   Jon expects the big soft tyres to roll up onto the base. To try: does it, at touch speed, without
   stalling or shifting the cone, and does the gap still come out right with the nose raised?
 - **The turning radius can be measured now (2026-12-20)**, in RC form: the axles, links and
-  steering are the ones the robot will use. Wheelbase 324 mm (Meus Racing links), about 50
-  degrees of lock (the servo reaches it), 4.75" tyres; that predicts 0.27 m at the rear axle, and
-  `turn_radius` is 0.30 until measured. To measure: on a grippy floor, mark the middle of the rear
+  steering are the ones the robot will use. Wheelbase 339 mm (Meus Racing links), about 50
+  degrees of lock (the servo reaches it), 4.75" tyres; that predicts 0.28 m at the rear axle, and
+  `turn_radius` is 0.31 until measured. To measure: on a grippy floor, mark the middle of the rear
   axle (chalk or a marker under the diff), drive at least one full circle slowly at full lock,
   halve the diameter. Do both directions; use the larger if they differ by more than a few cm,
   else the average. Caster and tyre scrub may add a little. Also worth writing down: the outside

@@ -70,9 +70,10 @@ def load_world(world):
 
 CONE_RADIUS = 0.15                  # a traffic cone's base, roughly
 BODY_RADIUS = 0.22                  # Crawler, for hitting things: a circle round the front axle...
-BODY_CENTRE_AHEAD = 0.12            # ...this far ahead of the rear axle (the pose's point)
-BUMPER_AHEAD = 0.34                 # the VL6180X, from the rear axle: the front of the body circle
-REAR_BEHIND = 0.15                  # the rear VL53L1X, behind the rear axle
+BODY_CENTRE_AHEAD = 0.166           # ...this far ahead of the rear axle (the pose's point)
+BUMPER_AHEAD = 0.386                # the bumper, from the rear axle: the front of the body circle
+BODY_BEHIND = 0.097                 # the GPS box, behind the rear axle: the back of the robot
+REAR_BEHIND = 0.09                  # the rear VL53L1X, behind the rear axle
 WHEELBASE = WHEELBASE_MM / 1000.0   # the robot's (platform.py)
 
 
@@ -271,7 +272,7 @@ class CrawlerPhysics:
             self.spin(dist)
             return
         # Bodies: the circle round the front, and one round the rear for reversing.
-        probe = offset(nx, ny, new_heading, BODY_CENTRE_AHEAD if self.speed > 0 else -REAR_BEHIND)
+        probe = offset(nx, ny, new_heading, BODY_CENTRE_AHEAD if self.speed > 0 else BODY_RADIUS - BODY_BEHIND)
         clearance, cone = self.course.clearance(*probe)
         if clearance < BODY_RADIUS:
             # A cone touched gently counts, and gives way: the robot pushes it along. Hit hard, it's

@@ -10,17 +10,18 @@ from autonomy.robot import RobotProfile
 
 PROFILE = RobotProfile(
     name='CRAWLER',
-    length=0.55,              # GUESS: bumper to bumper, m
+    length=0.495,             # measured 2026-12-24: the front of the tyres to the back of the GPS box, m
     width=0.28,               # GUESS
-    front_offset=0.34,        # GUESS: the pose is the rear axle's centre; the bumper is this far ahead
-    turn_radius=0.30,         # GUESS: wheelbase 0.324 m at about 50 degrees of lock is 0.27 m
+    front_offset=0.386,       # measured 2026-12-24: the pose is the rear axle's centre; the bumper is this far ahead
+                              # (the front tyres stick out 12 mm further)
+    turn_radius=0.31,         # GUESS: wheelbase 0.339 m at about 50 degrees of lock is 0.28 m
     cruise_speed=0.9,         # slow but sure-footed gearing
     search_speed=0.5,
     approach_speed=0.35,
     touch_speed=0.12,
     reverse_speed=0.35,
     arrive_radius=1.5,        # GPS is good to about 3 m
-    camera_ahead=0.22,        # the OAK-D, ahead of the rear axle (as CrawlerConfig's, below)
+    camera_ahead=0.235,       # the OAK-D, ahead of the rear axle (as CrawlerConfig's, below)
     camera_min_range=0.45,
     camera_fov=70.0,          # OAK-D Lite colour camera, horizontal (about 69 degrees)
     camera_range=8.0,
@@ -90,11 +91,11 @@ class CrawlerConfig:
     max_throttle: float = 40.0          # never ask for more than this (percent): about 1.4 m/s, if the encoder fails
     throttle_slew: float = 150.0        # percent per second
     heading_gain: float = 2.2           # steering units per degree of heading error
-    front_ahead: float = 0.34           # GUESS: the VL6180X, ahead of the rear axle (m)
-    rear_behind: float = 0.15           # GUESS: the centre rear VL53L1X, behind the rear axle (m)
+    front_ahead: float = 0.386          # measured 2026-12-24: the bumper's face, ahead of the rear axle (m)
+    rear_behind: float = 0.09           # estimated 2026-12-24 (check it once fitted): the centre rear VL53L1X, behind the rear axle (m)
     rear_offsets: tuple = (0.029, 0.0, 0.029)   # CAD: each one this far ahead of the centre one (m); the
                                         # sides are also 12.5 mm off the centreline, too little to matter
-    camera_ahead: float = 0.22          # roughly measured: the OAK-D's front, ahead of the rear axle (m)
+    camera_ahead: float = 0.235         # roughly measured: the OAK-D's front, ahead of the rear axle (m)
     camera_height: float = 0.197        # measured 2026-12-23, at rest: the OAK-D's lens above the ground (m)
     # Its pitch on the robot (degrees, + up): 1.6 up on the kitchen floor by a phone level and by the
     # grout lines in its picture, with the IMU reading 0.4 nose up (2026-12-23).

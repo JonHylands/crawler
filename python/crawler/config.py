@@ -21,7 +21,7 @@ PROFILE = RobotProfile(
     touch_speed=0.12,
     reverse_speed=0.35,
     arrive_radius=1.5,        # GPS is good to about 3 m
-    camera_ahead=0.235,       # the OAK-D, ahead of the rear axle (as CrawlerConfig's, below)
+    camera_ahead=0.218,       # the OAK-D, ahead of the rear axle (as CrawlerConfig's, below)
     camera_min_range=0.45,
     camera_fov=70.0,          # OAK-D Lite colour camera, horizontal (about 69 degrees)
     camera_range=8.0,
@@ -95,7 +95,7 @@ class CrawlerConfig:
     rear_behind: float = 0.09           # estimated 2026-12-24 (check it once fitted): the centre rear VL53L1X, behind the rear axle (m)
     rear_offsets: tuple = (0.029, 0.0, 0.029)   # CAD: each one this far ahead of the centre one (m); the
                                         # sides are also 12.5 mm off the centreline, too little to matter
-    camera_ahead: float = 0.235         # roughly measured: the OAK-D's front, ahead of the rear axle (m)
+    camera_ahead: float = 0.218         # measured 2026-12-24: the OAK-D's front, ahead of the rear axle (m)
     camera_height: float = 0.197        # measured 2026-12-23, at rest: the OAK-D's lens above the ground (m)
     # Its pitch on the robot (degrees, + up): 1.6 up on the kitchen floor by a phone level and by the
     # grout lines in its picture, with the IMU reading 0.4 nose up (2026-12-23).

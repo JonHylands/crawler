@@ -21,7 +21,11 @@ World files are JSON, metres and compass degrees, x east and y north of the star
 
     {"name": "park", "start": [0, 0, 90],
      "cones": [[x, y, "name"], ...], "trees": [[x, y, r], ...], "walls": [[x1, y1, x2, y2], ...],
-     "rough": [[x, y, r], ...], "decoys": [[x, y], ...], "gps": {"bias": [dx, dy], "noise": 1.0}}
+     "rough": [[x, y, r], ...], "decoys": [[x, y], ...], "gps": {"bias": [dx, dy], "noise": 1.0},
+     "cone_yaw": 0}
+
+A cone is one of Jon's: a leaning body on a square rubber base the front tyres climb (it doesn't slide:
+it has lugs underneath, and stands on grass or dirt). Its base is turned at random unless "cone_yaw" says.
 """
 
 import json
@@ -68,7 +72,22 @@ def load_world(world):
     return w
 
 
-CONE_RADIUS = 0.15                  # a traffic cone's base, roughly
+# Jon's cones (measured 2026-12-24): a body 190 mm across at the bottom, 40 at the top and 430 high, on a
+# square rubber base 275 mm across and 25 thick. Each one's base is turned at random (or by the world's
+# "cone_yaw", degrees). The body leans away, so what reaches it first is what's lowest down.
+CONE_BASE_HALF = 0.1375
+CONE_BASE_HEIGHT = 0.025
+CONE_RADIUS = 0.095                 # the body, where it meets the base
+CONE_TOP_RADIUS = 0.020
+CONE_BODY_HEIGHT = 0.430
+BUMPER_BOTTOM = 0.110               # the bumper's lower edge above the ground (Jon, 2026-12-24)
+BUMPER_HALF_WIDTH = 0.039
+FRONT_SENSOR_HEIGHT = 0.120         # the VL6180X's centre above the ground (Jon, 2026-12-24)
+REAR_SENSOR_HEIGHT = 0.10           # GUESS
+TYRE_RADIUS = 0.057                 # loaded: 60 unloaded, squashed 10 mm (NOTES)
+TYRE_INNER, TYRE_OUTER = 0.080, 0.125   # each front tyre's faces off the centreline (outer: GUESS, a 45 mm tyre)
+CLIMB_SLIP = (0.0, 0.1)             # climbing the base's edge, the wheels turn up to this much more than they go
+                                    # (Jon: soft, grippy tyres go right up it slowly; this is for rolling over the edge)
 BODY_RADIUS = 0.22                  # Crawler, for hitting things: a circle round the front axle...
 BODY_CENTRE_AHEAD = 0.166           # ...this far ahead of the rear axle (the pose's point)
 BUMPER_AHEAD = 0.386                # the bumper, from the rear axle: the front of the body circle
@@ -105,6 +124,39 @@ def _ray_segment(px, py, dx, dy, x1, y1, x2, y2):
     return None
 
 
+def cone_radius(z):
+    """The cone's body's radius at a height above its floor (m): the base's own below its top."""
+    if z <= CONE_BASE_HEIGHT:
+        return CONE_RADIUS
+    up = min(1.0, (z - CONE_BASE_HEIGHT) / CONE_BODY_HEIGHT)
+    return CONE_RADIUS + (CONE_TOP_RADIUS - CONE_RADIUS) * up
+
+
+def base_distance(cone, x, y, heading):
+    """How far (x, y) is from the cone's square base along a compass heading, on the ground: 0 on it,
+    inf if that way misses it. (A tyre meets the base's edge where it rolls, whichever way the edge runs.)"""
+    a, h = math.radians(cone['yaw']), math.radians(heading)
+    dx, dy = x - cone['x'], y - cone['y']
+    u, v = dx * math.cos(a) - dy * math.sin(a), dx * math.sin(a) + dy * math.cos(a)    # in the base's own frame
+    du, dv = math.sin(h) * math.cos(a) - math.cos(h) * math.sin(a), math.sin(h) * math.sin(a) + math.cos(h) * math.cos(a)
+    near, far = 0.0, float('inf')
+    for p, d in ((u, du), (v, dv)):
+        if abs(d) < 1e-12:
+            if abs(p) > CONE_BASE_HALF:
+                return float('inf')
+            continue
+        t1, t2 = sorted(((-CONE_BASE_HALF - p) / d, (CONE_BASE_HALF - p) / d))
+        near, far = max(near, t1), min(far, t2)
+    return near if near <= far else float('inf')
+
+
+def step_lift(distance):
+    """How high a tyre's axle has been lifted by the base's edge, its axle this far from it (m)."""
+    if distance >= TYRE_RADIUS:
+        return 0.0
+    return max(0.0, CONE_BASE_HEIGHT + math.sqrt(TYRE_RADIUS ** 2 - distance ** 2) - TYRE_RADIUS)
+
+
 def _point_segment(px, py, x1, y1, x2, y2):
     ex, ey = x2 - x1, y2 - y1
     l2 = ex * ex + ey * ey
@@ -115,9 +167,13 @@ def _point_segment(px, py, x1, y1, x2, y2):
 class Course:
     """The world's geometry: what blocks rays and bodies."""
 
-    def __init__(self, world):
+    def __init__(self, world, seed=1):
         self.world = world
+        self.seed = seed
+        turns = random.Random('cone yaw {}'.format(seed))      # its own, so the run's other chances stay as they were
+        yaw = world.get('cone_yaw')
         self.cones = [{'x': c[0], 'y': c[1], 'name': str(c[2]) if len(c) > 2 else str(i + 1),
+                       'yaw': float(yaw) if yaw is not None else turns.uniform(0.0, 90.0),
                        'touched': False, 'knocked': False, 'pushed': 0.0} for i, c in enumerate(world['cones'])]
         self.trees = world['trees']
         self.walls = world['walls']
@@ -126,8 +182,9 @@ class Course:
         self.snags = world['snags']         # [x, y, r]: rocks and roots that stop it and no sensor sees
         self.decoys = world['decoys']
 
-    def ray(self, x, y, heading, max_range, cones=True):
-        """Distance along a compass heading to the first thing in the way, or None."""
+    def ray(self, x, y, heading, max_range, cones=True, height=0.0):
+        """Distance along a compass heading to the first thing in the way, or None. height: the ray's
+        above the ground, for how wide a cone's body is there."""
         h = math.radians(heading)
         dx, dy = math.sin(h), math.cos(h)
         best = None
@@ -139,7 +196,7 @@ class Course:
             for c in self.cones:
                 if c['knocked']:
                     continue
-                t = _ray_circle(x, y, dx, dy, c['x'], c['y'], CONE_RADIUS)
+                t = _ray_circle(x, y, dx, dy, c['x'], c['y'], cone_radius(height))
                 if t is not None and (best is None or t < best):
                     best = t
         for x1, y1, x2, y2 in self.walls:
@@ -150,8 +207,9 @@ class Course:
             return best
         return None
 
-    def clearance(self, x, y):
-        """(distance from (x, y) to the nearest obstacle surface, the cone if it's a cone)."""
+    def clearance(self, x, y, cones=True):
+        """(distance from (x, y) to the nearest obstacle surface, the cone if it's a cone). A cone
+        here is its body at the foot: the tyres go over its base."""
         best, cone = float('inf'), None
         for tx, ty, r in self.trees:
             best = min(best, math.hypot(x - tx, y - ty) - r)
@@ -159,7 +217,7 @@ class Course:
             best = min(best, math.hypot(x - sx, y - sy) - r)
         for x1, y1, x2, y2 in self.walls:
             best = min(best, _point_segment(x, y, x1, y1, x2, y2))
-        for c in self.cones:
+        for c in self.cones if cones else ():
             if c['knocked']:
                 continue
             d = math.hypot(x - c['x'], y - c['y']) - CONE_RADIUS
@@ -231,8 +289,12 @@ class CrawlerPhysics:
         self.tipped = False
         self.spinning = False
         self.spun = 0.0             # m the tyres have turned without moving it
+        self.climbs = random.Random('climbs {}'.format(course.seed))     # its own, as the cones' turns are
+        self.lifts = [(0.0, None), (0.0, None)]    # each front tyre (left, right): how high a cone's base holds it, and whose
+        self.base_pitch = self.base_roll = 0.0     # from that
         self.bumps = 0
         self.cone_contacts = 0      # gentle presses on a cone: touches, not bumps
+        self.tyre_touches = 0       # ...of them, by a tyre and not the bumper
         self.knocks = 0
         self.touch_events = []
         self.t = 0.0
@@ -271,36 +333,119 @@ class CrawlerPhysics:
         if self.speed > 0 and self.course.in_rough(*offset(nx, ny, new_heading, BODY_CENTRE_AHEAD)):
             self.spin(dist)
             return
-        # Bodies: the circle round the front, and one round the rear for reversing.
-        probe = offset(nx, ny, new_heading, BODY_CENTRE_AHEAD if self.speed > 0 else BODY_RADIUS - BODY_BEHIND)
-        clearance, cone = self.course.clearance(*probe)
+        # Bodies: the circle round the front, and one round the rear for reversing. Anything it meets
+        # stops the robot, and its tyres spin. Going forward, cones are met by the bumper and the front
+        # tyres instead.
+        forward = self.speed > 0
+        probe = offset(nx, ny, new_heading, BODY_CENTRE_AHEAD if forward else BODY_RADIUS - BODY_BEHIND)
+        clearance, _ = self.course.clearance(*probe, cones=not forward)
         if clearance < BODY_RADIUS:
-            # A cone touched gently counts, and gives way: the robot pushes it along. Hit hard, it's
-            # knocked over. Anything else stops the robot, and its tyres spin.
-            if cone is None or self.speed < 0:
-                self.bumps += 1
-                self.spin(dist)
-                return
-            if impact > 0.3:
-                cone['knocked'] = True
-                self.knocks += 1
-                self.touch_events.append((self.t, cone['name'], 'knocked'))
-                self.bumps += 1
-            else:
-                self.cone_contacts += 1
-                if not cone['touched']:
-                    cone['touched'] = True
-                    self.touch_events.append((self.t, cone['name'], 'touched'))
-                cone['x'], cone['y'] = offset(cone['x'], cone['y'], mid, dist)
-                cone['pushed'] += dist
+            self.bumps += 1
+            self.spin(dist)
+            return
+        climb = 0.0
+        lifts = self.lifts
+        if forward:
+            lifts = self.tyre_lifts(nx, ny, new_heading)
+            # Slowly, the tyres go up the base's edge (Jon): it doesn't slide.
+            if any(after > before + 1e-6 for (before, _), (after, _) in zip(self.lifts, lifts)):
+                climb = self.climbs.uniform(*CLIMB_SLIP)
+            touch = self.cone_touch(nx, ny, new_heading, lifts)
+            if touch is not None:
+                cone, part = touch
+                # Touched gently, a cone counts, and gives way: the robot pushes it along, unless a tyre
+                # is on its base, holding it down. Hit hard, it's knocked over.
+                if impact > 0.3:
+                    cone['knocked'] = True
+                    self.knocks += 1
+                    self.touch_events.append((self.t, cone['name'], 'knocked'))
+                    self.bumps += 1
+                else:
+                    self.cone_contacts += 1
+                    self.tyre_touches += part == 'tyre'
+                    if not cone['touched']:
+                        cone['touched'] = True
+                        self.touch_events.append((self.t, cone['name'], 'touched by the ' + part))
+                    if any(c is cone and lift > 0.0 for lift, c in lifts):
+                        self.spin(dist)
+                        return
+                    cone['x'], cone['y'] = offset(cone['x'], cone['y'], mid, dist)
+                    cone['pushed'] += dist
         self.x, self.y, self.heading = nx, ny, new_heading
-        self.pitch, self.roll = self.course.slope(nx, ny, new_heading)
+        self.lifts = lifts
+        front = sum(lift for lift, _ in lifts) / 2
+        self.base_pitch = math.degrees(math.atan2(front, WHEELBASE))
+        self.base_roll = math.degrees(math.atan2(lifts[0][0] - lifts[1][0], TYRE_INNER + TYRE_OUTER))
+        pitch, roll = self.course.slope(nx, ny, new_heading)
+        self.pitch, self.roll = pitch + self.base_pitch, roll + self.base_roll
         self.worst_pitch = max(self.worst_pitch, abs(self.pitch))
         self.worst_roll = max(self.worst_roll, abs(self.roll))
         if abs(self.roll) > self.TIPS_OVER:
             self.tipped = True
         # Wheel slip on loose ground: the encoder runs a little ahead of the ground.
-        self.wheel_distance += dist * (1.0 + 0.03 * self.rng.random())
+        self.wheel_distance += dist * (1.0 + 0.03 * self.rng.random() + climb)
+
+    def tyre_lifts(self, x, y, heading):
+        """[(lift, cone)] for the left and right front tyres, with the rear axle at (x, y): how high a
+        cone's base holds each one up, climbing its edge or on top."""
+        axle = offset(x, y, heading, WHEELBASE)
+        lifts = []
+        for side in (-1, 1):
+            best = (0.0, None)
+            for across in (TYRE_INNER, (TYRE_INNER + TYRE_OUTER) / 2, TYRE_OUTER):
+                px, py = offset(*axle, heading + 90 * side, across)
+                for c in self.course.cones:
+                    if c['knocked']:
+                        continue
+                    lift = step_lift(base_distance(c, px, py, heading))
+                    if lift > best[0]:
+                        best = (lift, c)
+            lifts.append(best)
+        return lifts
+
+    def bumper_height(self, lifts=None):
+        """The bumper's lower edge above the ground (m): raised when the front tyres are on a base."""
+        front = sum(lift for lift, _ in (lifts or self.lifts)) / 2
+        return BUMPER_BOTTOM + front * BUMPER_AHEAD / WHEELBASE
+
+    def bumper_gap(self, cone, x=None, y=None, heading=None, lifts=None):
+        """How far the bumper's face is from the cone's body (m), where they'd meet: negative, into it."""
+        x, y, heading = (self.x, self.y, self.heading) if x is None else (x, y, heading)
+        cx, cy = offset(x, y, heading, BUMPER_AHEAD)
+        ax, ay = offset(cx, cy, heading - 90, BUMPER_HALF_WIDTH)
+        bx, by = offset(cx, cy, heading + 90, BUMPER_HALF_WIDTH)
+        return _point_segment(cone['x'], cone['y'], ax, ay, bx, by) - cone_radius(self.bumper_height(lifts))
+
+    def tyre_gap(self, cone, x, y, heading, lifts):
+        """How far the front tyres' fronts are from the cone's body (m): negative, into it."""
+        axle = offset(x, y, heading, WHEELBASE)
+        best = float('inf')
+        for side, (lift, _) in zip((-1, 1), lifts):
+            centre = TYRE_RADIUS + lift
+            for across in (TYRE_INNER, (TYRE_INNER + TYRE_OUTER) / 2, TYRE_OUTER):
+                for up in (-0.8, -0.5, 0.0, 0.5):           # down the tyre's face, where the body is widest
+                    z = centre + up * TYRE_RADIUS
+                    if z <= CONE_BASE_HEIGHT:
+                        continue                            # the base's edge: tyre_lifts
+                    reach = TYRE_RADIUS * math.sqrt(1 - up * up)
+                    px, py = offset(*offset(*axle, heading, reach), heading + 90 * side, across)
+                    best = min(best, math.hypot(px - cone['x'], py - cone['y']) - cone_radius(z))
+        return best
+
+    def gap(self, cone):
+        """How far the robot is from touching the cone's body now (m): the bumper or a tyre, the nearer."""
+        return min(self.bumper_gap(cone), self.tyre_gap(cone, self.x, self.y, self.heading, self.lifts))
+
+    def cone_touch(self, x, y, heading, lifts):
+        """(cone, 'bumper' or 'tyre') for a cone's body the robot is up against there, or None."""
+        for c in self.course.cones:
+            if c['knocked'] or math.hypot(c['x'] - x, c['y'] - y) > 0.8:
+                continue
+            if self.bumper_gap(c, x, y, heading, lifts) < 0:
+                return c, 'bumper'
+            if self.tyre_gap(c, x, y, heading, lifts) < 0:
+                return c, 'tyre'
+        return None
 
     def spin(self, dist):
         """Blocked. The motor never stalls: the tyres spin, and the encoder counts it."""
@@ -382,7 +527,7 @@ class SimIMU:
 
 class SimRange:
     def __init__(self, physics, course, rng, bearing, ahead, max_m, out_of_range_mm, noise_mm, cone_fov=0.0,
-                 reading=lambda mm: mm):
+                 reading=lambda mm: mm, height=lambda: 0.0):
         self.p = physics
         self.course = course
         self.rng = rng
@@ -393,6 +538,7 @@ class SimRange:
         self.noise_mm = noise_mm
         self.cone_fov = cone_fov
         self.reading = reading          # true distance (mm) -> what this sensor says
+        self.height = height            # () -> its height above the ground now (m): how wide a cone is there
         self.distance = None
         self.working = True
 
@@ -400,7 +546,7 @@ class SimRange:
         x, y = offset(self.p.x, self.p.y, self.p.heading, self.ahead)
         best = None
         for spread in ((-self.cone_fov / 2, 0.0, self.cone_fov / 2) if self.cone_fov else (0.0,)):
-            d = self.course.ray(x, y, self.p.heading + self.bearing + spread, self.max_m)
+            d = self.course.ray(x, y, self.p.heading + self.bearing + spread, self.max_m, height=self.height())
             if d is not None and (best is None or d < best):
                 best = d
         if best is None:
@@ -678,7 +824,7 @@ class SimCrawler:
         self.rng = random.Random(seed)
         self.clock = SimClock(0.0)
         text_log.configure(clock=self.clock)      # the text log on sim time, as the cycle log is
-        self.course = Course(self.world)
+        self.course = Course(self.world, seed)
         self.physics = CrawlerPhysics(self.course, self.world['start'], self.rng)
         self.echo_firmware = echo_firmware
         self.steering_servo, self.motor_servo = SimServo(), SimServo()
@@ -686,8 +832,9 @@ class SimCrawler:
         p, c, r = self.physics, self.course, self.rng
         self.imu = SimIMU(p, r, config)
         # The VL6180X sees about 25 degrees, and reads what the real one read on the bench.
-        front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 1.5, 25.0, front_reading)
-        back = [SimRange(p, c, r, b, forward - REAR_BEHIND, 1.3, 0xFFFF, 8, 20)
+        front = SimRange(p, c, r, 0.0, BUMPER_AHEAD, 0.25, 255, 1.5, 25.0, front_reading,
+                         lambda: p.bumper_height() - BUMPER_BOTTOM + FRONT_SENSOR_HEIGHT)
+        back = [SimRange(p, c, r, b, forward - REAR_BEHIND, 1.3, 0xFFFF, 8, 20, height=lambda: REAR_SENSOR_HEIGHT)
                 for b, forward in zip(config.rear_bearings, config.rear_offsets)]
         self.encoder = SimEncoder(p, config.counts_per_metre, config.encoder_sign)
         self.range_sensors = front, back

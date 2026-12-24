@@ -122,7 +122,7 @@ def true_gaps(monkeypatch, seed, encoder_error=1.0):
         for o in controller.brain.mission.objectives:
             if o.touched and o.name not in claimed:
                 claimed.add(o.name)
-                gaps.append(sim.course.clearance(*sim.physics.front())[0])
+                gaps.append(min(sim.physics.gap(c) for c in sim.course.cones if not c['knocked']))
     sim, controller = run('Park course', 'park', 'Courses', seed=seed, on_tick=on_tick)
     return gaps, sim, controller
 
@@ -136,3 +136,48 @@ def test_every_touch_claimed_in_the_park_is_real(monkeypatch, seed, encoder_erro
     assert max(gaps) <= 0.005, gaps
     assert not any(c['knocked'] for c in sim.course.cones)
     assert max(c['pushed'] for c in sim.course.cones) <= 0.03
+
+
+def drive_at_cone(yaw=0.0, across=0.0, seconds=12.0, speed_us=1534):
+    """Crawler creeping (3 cm/s) straight at one of Jon's cones 0.25 m ahead, its base turned yaw degrees
+    and the cone `across` m right of the robot's line. Returns the physics, the cone, and the bumper's
+    gap to the body when the first tyre met the base."""
+    course = simulation.Course(simulation.load_world({'cones': [[across, 0.25 + simulation.BUMPER_AHEAD + simulation.CONE_RADIUS, 'c']],
+                                                      'cone_yaw': yaw}))
+    p = simulation.CrawlerPhysics(course, (0.0, 0.0, 0.0), random.Random(1))
+    cone, met = course.cones[0], None
+    for _ in range(int(seconds / 0.01)):
+        p.step(0.01, speed_us, 1500)
+        if met is None and any(lift > 0 for lift, _ in p.lifts):
+            met = p.bumper_gap(cone)
+    return p, cone, met
+
+
+def test_the_tyres_climb_the_base_before_the_bumper_meets_the_cone():
+    # Worked out from Jon's measurements: about 60 mm short square on, 35 corner first (NOTES).
+    p, cone, met = drive_at_cone(yaw=0.0)
+    assert 0.05 <= met <= 0.07
+    assert p.touch_events == [(pytest.approx(p.touch_events[0][0]), 'c', 'touched by the bumper')]
+    assert p.pitch == pytest.approx(4.2, abs=0.1) and abs(p.roll) < 0.1     # both front tyres up on it
+    _, _, met = drive_at_cone(yaw=45.0)
+    assert 0.025 <= met <= 0.045
+
+
+def test_standing_on_its_base_the_robot_holds_the_cone_down():
+    p, cone, _ = drive_at_cone()
+    assert p.spinning and cone['pushed'] == 0.0 and not cone['knocked']
+    assert 0.0 <= p.bumper_gap(cone) < 0.001          # the next step would be into it
+
+
+def test_a_cone_off_to_the_side_meets_a_tyre():
+    p, cone, _ = drive_at_cone(across=0.11)
+    assert [e[2] for e in p.touch_events] == ['touched by the tyre'] and p.tyre_touches
+    assert p.roll != pytest.approx(0.0, abs=0.5)       # one tyre up on the base
+
+
+def test_the_bumper_sensor_reads_the_body_at_its_own_height():
+    # The body leans away: at the sensor's height it is narrower than at the bumper's lower edge.
+    course = simulation.Course(simulation.load_world({'cones': [[0.0, 0.5, 'c']]}))
+    low, high = (course.ray(0.0, 0.0, 0.0, 1.0, height=h) for h in (0.0, simulation.FRONT_SENSOR_HEIGHT))
+    assert low == pytest.approx(0.5 - simulation.CONE_RADIUS)
+    assert high - low == pytest.approx((simulation.FRONT_SENSOR_HEIGHT - 0.025) * 75 / 430, abs=1e-4)

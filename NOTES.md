@@ -469,8 +469,8 @@ needs real driving (Crawler isn't drivable yet).
   lines in its picture (1.6 up, the IMU at 0.4), on a printed mount fixed to the chassis. Check both
   again with everything aboard. Level, an 18-inch cone is wholly in the detector's
   view from 0.7 m, and the ground from 0.5 m; closer, the cone's top is cut off and the detector may
-  lose it. The back of its mount is 120 to 125 mm behind the front axle and the camera is 16 mm
-  thick, so `camera_ahead` is 0.235 (if the camera's back is at the mount's back: check it). From
+  lose it. Its face is 180 mm
+  behind the front of the front tyres (measured 2026-12-24), so `camera_ahead` is 0.218. From
   there the front tyres, shocks or bumper may be in its view: the depth grid would see an obstacle.
 - **Front bumper: fitted, with its sensor plugged in (2026-12-24).** Jon measured 398 mm from the rear axle
   to the front of the tyres (against a wall), which stick out 12 mm past the bumper: so its face is at 386.
@@ -478,9 +478,47 @@ needs real driving (Crawler isn't drivable yet).
   495 mm overall, from the tyres to the back of the GPS box, 97 mm behind the rear axle. The bumper is
   78 mm wide, the tyres about 160 mm apart inside: a cone met straight on should reach the bumper first,
   but one off to a side may meet a tyre. Watch for it with a real cone.
+  **Photos of it against one of Jon's cones (2026-12-24, put there by hand):** met straight on, the bumper
+  touches the orange body and the tyres just clear it (by about 10 mm, judged from the pictures). Before that,
+  though, the front tyres reach the cone's square black rubber base: it is wider than the body by several
+  cm on every side, so the tyres meet its edge, or are on it, while the bumper is still short of the cone.
+  The sim's cone is a 0.15 m circle and has no base. What isn't known yet: whether a tyre at 3 cm/s pushes
+  the base along a smooth floor or climbs onto it (climbing tips the nose up a little); and whether a robot
+  standing on the base pins the cone, so it can't slide as the sim's does.
+  **Jon measured it (2026-12-24):** the base is 275 mm square and 25 mm thick; the body is 190 mm wide where
+  it meets the base and 430 mm high above it (455 in all, as `cone_height`'s 0.46). So the base sticks out
+  42 mm past the body square on, 100 at a corner. The top is 40 mm wide, so the body narrows 17.4 mm in
+  radius for every 100 mm up. The bumper's bottom is 110 mm off the ground, where the body is 80 mm in
+  radius: the cone leans away, so the bumper meets it at its bottom edge. Worked out: a tyre of radius 57
+  meets a 25 mm step when its front is about 10 mm over the edge. Square on, that is with the bumper still
+  about 60 mm short of the body; corner first, about 35. So the tyres always meet the base first: square on,
+  just before `Touch` stops using the sensor (50 mm) and drives on the encoder; corner first, during it.
+  Climbing it tips the nose up about 4 degrees (25 mm over the 339 mm wheelbase) and lifts the bumper about
+  28 mm, where the body is 5 mm narrower: 5 mm more to drive. Slipping on the step would make the encoder
+  count more than it moved, so the touch stops short. The sensor's centre is 120 mm up (Jon): there the
+  body is 2 mm narrower than at the bumper's lower edge, so the sensor reads about 2 mm more than the gap.
+  **Jon (2026-12-24):** the base won't slide much (big lugs underneath, and a cone always stands on grass or
+  dirt), and slowly the soft, grippy tyres go right up it.
+  **In the sim now (2026-12-24):** the cone is Jon's: the body narrowing as measured, on its square base,
+  turned at random (or `cone_yaw` in a world). The bumper meets the body at its lower edge, the front tyres
+  meet it at their own height, and they climb the base's edge where they roll, tipping the robot (4 degrees
+  nose up with both on it, 7 over with one). On the base they hold the cone down: pressing on, the tyres
+  spin. The bumper sensor reads the body at its own height (120 mm, raised with the bumper). In a straight line it meets the base 57 mm
+  short square on, 34 corner first, up to 95 at about 20 degrees; a cone 60 mm or more off the line meets a
+  tyre first. Climbing, the wheels turn up to 10% more than they go (`CLIMB_SLIP`, a guess). The park
+  course, 8 seeds: every touch claimed within 0.3 mm, none pushed. With 10 to 40% slip instead, each touch
+  is claimed 1 to 10 mm short and the mission still thinks it touched: the thing to watch for on real grass.
+- **A microswitch on the bumper (Jon, 2026-12-24): benched until real cones.** If touches still come up
+  short (slip on the base, or the encoder), replace or add to the VL6180X with a microswitch, which feels
+  the contact itself (`touch_range` in the profile, not `touch_from`).
+- The hilly park is fragile for cone 1: with the sim's chances drawn in a slightly different order (while
+  building the cone's base), seeds 1 and 4, or 2 and 5, got stuck on the hill on the way to it and gave up
+  on it. Not the cone: worth a look when the hills are next worked on.
 - **The wheelbase is 339 mm (Jon measured it, 2026-12-24),** not 324. With the 398 mm above it fits the 4.75 in
-  tyres: Jon measured 120 mm front to back, a bit less top to bottom, squashed by the weight. So do the encoder's
-  roll test with everything aboard: expect a few percent more counts a metre than 1270.
+  tyres: Jon measured 120 mm front to back and 110 top to bottom, so the weight squashes them 10 mm
+  (everything aboard but the rear sensors and the encoder). A squashed tyre rolls
+  as if its radius were between the full 60 and the axle's height, 50; the usual rule (a third of the squash
+  off) gives 57, or about 1350 counts a metre at 40:1, not 1270. Do the encoder's roll test with everything aboard.
 - The GPS box will stick out about 7 mm behind the centre rear sensor's face (estimated): check that it
   isn't in the sensor's view (27 degrees) once it's fitted.
 - **Left to build (2026-12-24):** the encoder's magnet on the motor shaft, with a new mount holding its board

@@ -522,8 +522,11 @@ needs real driving (Crawler isn't drivable yet).
 - The GPS box will stick out about 7 mm behind the centre rear sensor's face (estimated): check that it
   isn't in the sensor's view (27 degrees) once it's fitted.
 - **Left to build (2026-12-24):** the encoder's magnet on the motor shaft, with a new mount holding its board
-  1 mm away, from the chassis rail (Jon has the old mount's CAD); long leads and plugs on the three rear
+  1 mm away; long leads and plugs on the three rear
   VL53L1X, then fit them. Try the centre one first: it's the first test of C14.
+  The encoder's mount (Jon, 2026-12-24): not from the chassis rail after all. A new battery tray gets two M3
+  bosses on the motor's side, and the mount screws to them: a small piece, quick to reprint until the
+  board sits right over the magnet.
 - **Crawler is fast: about 4 m/s flat out** (worked out from 2300 KV, 3S and about 40:1; Jon says it
   outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
   Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.

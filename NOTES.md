@@ -526,7 +526,10 @@ needs real driving (Crawler isn't drivable yet).
   VL53L1X, then fit them. Try the centre one first: it's the first test of C14.
   The encoder's mount (Jon, 2026-12-24): not from the chassis rail after all. A new battery tray gets two M3
   bosses on the motor's side, and the mount screws to them: a small piece, quick to reprint until the
-  board sits right over the magnet.
+  board sits right over the magnet. In the first CAD: the board is 2.2 mm thick and the mount's face is 3.2
+  mm from the magnet, so 1 mm between them. The tray's big boss holds the tray to the chassis rails.
+  Decided (Jon): no slots, so it can never move; the model is fixed and reprinted until the mount is exactly
+  right. It's light and printed back face down, so it's strong. Crawler's printed parts are all ABS.
 - **Crawler is fast: about 4 m/s flat out** (worked out from 2300 KV, 3S and about 40:1; Jon says it
   outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
   Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.

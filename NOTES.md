@@ -621,3 +621,23 @@ time:
 - Decide where the shared code lives (its own repo, or copies checked by a test) before Roz uses it.
 - Roz gets the away-from-home WiFi and the phone clock (above) with the move.
 - It's Roz's work-list task 16a ("Behaviour architecture") done with the shared engine.
+- **Character (personalities), discussed 2026-12-25.** Roz's character layer (the Claude Doc
+  "Roz character") is built on the shared engine after the move, as pluggable personalities
+  chosen per run (a flag, or the URC between missions). Crawler runs with none. The generic
+  pieces in `autonomy`, without Roz's names:
+  - **Expression:** a second output beside the `Intent`: body offset, head look, tail, light
+    colour and pulse, gait speed and stride scales. Plus `Platform.express(expression)`, a no-op
+    by default, so Crawler is unchanged.
+  - **A character hook in the Brain:** mood state updated from the `Snapshot`; a monitor that
+    pushes mannerism goals (stop-and-go, approach, sleep); and a reaction layer just above the
+    Navigator, so every safety layer outranks it.
+  - **Determinism:** a personality's randomness comes from a seeded generator, with the seed in
+    the log header, so replay still matches. Mood and the active mannerism go in the cycle log.
+  - **A "none" personality** that must log the same as no character layer at all.
+
+  The personalities and Roz's `express()` (body IK within its body limits, neck, tail, a planned
+  NeoPixel strip on the head) come with the Roz platform.
+
+  Roz's camera will be an Arduino Nicla Vision (OpenMV) on the Pi Zero's USB, doing person and
+  motion detection on the camera. Its reader follows `crawler/perception.py` and `oak.py`: its
+  own process, giving `Detection`s.

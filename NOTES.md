@@ -22,8 +22,13 @@ the IMU; the front VL6180X.
   gap. Forward counts up and reverse down, with no wrong-way counts at speed. By the encoder, forward at 45% was only
   0.35 m/s and at 64% 1.0, but reverse at 76% was 2.9. The config expects about 1.6, 2.4 and 3. Either the ESC is gentle
   forwards, or the encoder misses counts that way: repeat with the new mount. (The battery was at 11.4 V, and the config
-  assumes 11.1, so that isn't it.) It started turning near 14%, not 8
-  (`throttle_deadband`, not changed yet): needs a slow test.
+  assumes 11.1, so that isn't it.)
+  **It's the encoder.** At full throttle on the stand it counted 2100 a second forwards and 5000 in reverse, and the two
+  sounded the same to Jon. The motor's limit (2300 KV at 11.4 V, 12 counts a turn) is about 5200. So reverse is about
+  right, 3.9 m/s with no load, and forwards it misses more than half at speed, though pushed slowly by hand it
+  was within a few percent most times. No missions until that's fixed: the speed control goes by the encoder, so it
+  would drive over twice as fast as asked. The new mount's test: full forward and full reverse count the same.
+  Easing the trigger on, the motor began near 10% forwards and 10 to 16% in reverse (`throttle_deadband` is 8).
 - **The old GT5's steering drift: it was the transmitter (tested 2026-12-23; replaced 2026-12-26).** After the GT5 is switched on, the
   steering jumps to about 1797 and slides back to 1308 in about a minute. It should be steady at 1500.
   Restarting only the GT5 brings the whole slide back; restarting only the receiver doesn't (it carries

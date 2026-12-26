@@ -175,3 +175,10 @@ def test_sim_only_missions_are_not_offered_on_the_robot():
     sim = {c['name']: [m['name'] for m in c['missions']] for c in make_catalog(sim=True).categories}
     assert not any('Wall run' in names for names in robot.values()) and 'Sim tests' not in robot
     assert sim['Sim tests'] == ['Wall run'] and 'Wall run' not in sim['Courses']
+
+
+@pytest.mark.parametrize('seed', [1, 2, 3])
+def test_drive_5_m_is_straight_while_the_gps_finds_north(seed):
+    sim, controller = run('Drive 5 m', 'open', 'Tests', seed=seed, seconds=60)
+    assert controller.finished_result.ok
+    assert abs(sim.physics.x) < 0.15 and 4.8 < sim.physics.y < 5.6        # it starts at (0, 0), facing north

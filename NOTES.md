@@ -527,6 +527,12 @@ needs real driving (Crawler isn't drivable yet).
 - **A microswitch on the bumper (Jon, 2026-12-24): benched until real cones.** If touches still come up
   short (slip on the base, or the encoder), replace or add to the VL6180X with a microswitch, which feels
   the contact itself (`touch_range` in the profile, not `touch_from`).
+- **Rough grass (Jon, 2026-12-26):** it throws the robot about, and it doesn't track straight. Missions steer to a heading
+  20 times a second by the IMU, with GPS course putting north right, so it shouldn't matter. Sim, flat park course, thrown
+  by 3, 6 or 10 degrees (sd) every 0.1 to 0.4 m, 12 seeds each: every cone touched, no knocks, but 40% slower at 10. GPS
+  corrects north less often then (41% of the time down to 6%), as it only counts driving straight: watch the heading
+  error on real grass. "Drive 5 m" curved off by up to 3 m, even on smooth ground: it held its first heading while GPS
+  was still finding north. Now, given no heading, it holds the IMU's (`GoDistance`).
 - **The hilly park, over 180 seeds (2026-12-26):** 3 runs fell short before the steering trim and 6 with it, which is
   within chance; one run in each tipped over. To look into: the tip-overs, and a decoy tried again and again: on seed 1,
   "no contact after 1.6 m" six times at the same false cone, until it gave up on the real cone 4. After a touch finds

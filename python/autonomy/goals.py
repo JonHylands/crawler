@@ -19,7 +19,7 @@ success. Object-specific details are parameters: "search for cone" is the same g
 import math
 
 from .engine import Goal, Intent, Push, Done, Exclusion, SUCCEEDED, FAILED, TIMED_OUT, ABANDONED
-from .geometry import offset, distance
+from .geometry import offset, distance, heading_difference, wrap360
 from .navigators import (PointNavigator, HeadingNavigator, TrackNavigator, CreepNavigator,
                          ReverseNavigator, SequenceNavigator)
 
@@ -76,6 +76,7 @@ class GoDistance(Goal):
     def on_start(self, ctx):
         self.start_odometer = ctx.snapshot.sensors.odometer
         heading = self.heading if self.heading is not None else ctx.pose.heading
+        self.start_yaw = ctx.snapshot.sensors.yaw if self.heading is None else None
         speed = self.speed or ctx.profile.cruise_speed
         if self.budget_s is None:
             self.budget_s = travel_budget(self.dist, speed)
@@ -88,6 +89,11 @@ class GoDistance(Goal):
         return None
 
     def step(self, ctx):
+        # No heading given: straight on, as the IMU has it. The GPS finds out where north is on the way, and
+        # holding the heading it seemed to start with would swing the robot round by the difference.
+        yaw = ctx.snapshot.sensors.yaw
+        if self.start_yaw is not None and yaw is not None:
+            self.navigator.heading = wrap360(ctx.pose.heading + heading_difference(self.start_yaw, yaw))
         return self.navigator.step(ctx)
 
 

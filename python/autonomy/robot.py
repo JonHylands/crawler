@@ -80,6 +80,11 @@ class Platform:
         still have their hands there."""
         return None
 
+    def not_ready(self):
+        """Why a mission can't start, or carry on after a pause, or None: asked only then, on top of
+        trouble(). A sensor it can finish without but shouldn't set off without, say."""
+        return None
+
     def hold(self):
         """The controller paused the mission itself: tell any board that keeps its own state."""
 

@@ -69,9 +69,9 @@ def _interpolate(points, x):
 @dataclass
 class CrawlerConfig:
     # Encoder counts (x4 quadrature) per metre driven: the encoder (Pololu 4761, a 6-pole magnet) gives
-    # 12 a motor turn, the gearing is about 40:1 with the pinion (GUESS), and the 4.75" (120.65 mm) tyres are about
-    # 0.379 m round. Tyre squash makes it a little more. The "Drive 5 m" mission measures it.
-    counts_per_metre: float = 1270.0
+    # 12 a motor turn, and the gearing is about 40:1. Measured 2026-12-26, pushed by hand along a 72" ruler: 2470
+    # and 2495 forward, 2502 and 2509 back. The "Drive 5 m" mission checks it.
+    counts_per_metre: float = 1365.0
     encoder_sign: int = 1               # measured 2026-12-26, by hand and under power: forward counts up
     imu_yaw_sign: int = 1               # measured 2026-12-21, chip side up: RVC yaw grows clockwise (upside down: -1)
     # Measured by hand on the robot, 2026-12-23: chip side up, its X pointing left and its Y back.
@@ -85,7 +85,7 @@ class CrawlerConfig:
     steering_trim: float = 0.0          # -100..100 units added to every steering command
     max_steering: float = 100.0         # the most steering the servo should be asked for
     # Motor: Spektrum Firma 2-in-1, 2300 KV, on 3S (11.1 V), geared about 40:1: about 4 m/s flat out.
-    full_throttle_speed: float = 4.0    # worked out, not measured: m/s at throttle 100 on flat ground
+    full_throttle_speed: float = 4.0    # m/s at throttle 100: measured on the stand 2026-12-26 (5450 counts/s), no load
     throttle_deadband: float = 8.0      # GUESS: the ESC does nothing below this (percent)
     speed_gain: float = 30.0            # throttle percent per m/s of speed error (integral, per s)
     max_throttle: float = 40.0          # never ask for more than this (percent): about 1.4 m/s, if the encoder fails

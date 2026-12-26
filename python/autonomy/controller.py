@@ -98,6 +98,7 @@ class Controller:
         self.shutdown_requested = False
         self.packet_problems = []
         self.ticks = 0
+        self.was_running = False          # on the last tick: whether this one is setting off
 
     # -- the URC --
 
@@ -126,14 +127,17 @@ class Controller:
             self.platform.mission_event({'type': 'MISSION-STATUS', 'paused': True, 'urc': urc})
 
     def check_platform(self):
-        """Pause a running mission the platform can't carry out. Not a by-hand one: it only watches."""
+        """Pause a running mission the platform can't carry out, and don't set off (or carry on after a
+        pause) if it isn't ready. Not a by-hand one: it only watches."""
         if self.brain is None or self.paused or self.brain.mission.by_hand:
+            self.was_running = False
             return
-        why = self.platform.trouble()
+        why = self.platform.trouble() or (None if self.was_running else self.platform.not_ready())
         if why:
             log('{}: paused until the URC says go'.format(why), 'Mission')
             self.paused = True
             self.platform.hold()
+        self.was_running = not self.paused
 
     def handover(self, old, new):
         if old is not None and self.brain is not None:

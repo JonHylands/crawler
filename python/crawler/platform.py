@@ -38,6 +38,8 @@ class CrawlerPlatform(Platform):
 
     LOST_S = 2.0                      # no word from the STM32 for this long: pause the mission
 
+    IMU_LOST_S = 0.5                  # no IMU for this long, with the STM32 answering: pause the mission
+
     profile = PROFILE
 
     def __init__(self, board, gps=None, perception=None, web=None, config=CONFIG, clock=time.monotonic):
@@ -61,6 +63,7 @@ class CrawlerPlatform(Platform):
         self.last_command_t = None
         self.bus_failures = 0
         self.last_heard = clock()         # when the STM32 last answered
+        self.missing = {}                 # sensor flag -> when the STM32 first said it had no readings from it
         self.board_event = None           # a mission state the STM32 hasn't been told yet
         self.sim_log = None               # the simulator's truth, for the cycle log (sim.py sets it)
         if web is not None:
@@ -93,6 +96,7 @@ class CrawlerPlatform(Platform):
                 self.after_restart(state)
             self.update_odometry(state)
             self.last_heard = now
+            self.check_sensors(state, now)
             if self.board_event is not None:      # before any command makes it think all is well
                 self.tell_board(self.board_event)
         self.last_state = state
@@ -110,6 +114,13 @@ class CrawlerPlatform(Platform):
         yaw = self.heading(state.yaw) if state.flag(ct.FLAG_IMU_OK) else None
         return Sensors(t, mode, yaw, pitch, roll, self.odometer, self.speed,
                        ranges + sectors, detections, fix, state.voltage or None, self.steering(state))
+
+    def check_sensors(self, state, now):
+        for flag in (ct.FLAG_IMU_OK, ct.FLAG_FRONT_RANGE_OK):
+            if state.flag(flag):
+                self.missing.pop(flag, None)
+            else:
+                self.missing.setdefault(flag, now)
 
     def after_restart(self, state):
         """The STM32 lost power, or reset, and is running again: its encoder count starts from 0, and so
@@ -177,7 +188,23 @@ class CrawlerPlatform(Platform):
         if self.board_restarted:
             return 'The STM32 restarted'
         quiet = self.clock() - self.last_heard
-        return 'Nothing from the STM32 for {:.1f} s'.format(quiet) if quiet > self.LOST_S else None
+        if quiet > self.LOST_S:
+            return 'Nothing from the STM32 for {:.1f} s'.format(quiet)
+        # Timed by what the STM32 has said, so a gap in the link doesn't count against the IMU.
+        if self.last_heard - self.missing.get(ct.FLAG_IMU_OK, self.last_heard) > self.IMU_LOST_S:
+            return 'Nothing from the IMU'
+        return None
+
+    def not_ready(self):
+        """Without the IMU it can't tell its heading or its tilt, and without the front sensor it can't
+        feel a cone. Both can be dead after a cold start until the electronics are switched off and on."""
+        if self.last_state is None:
+            return 'Nothing from the STM32'
+        dead = [name for flag, name in ((ct.FLAG_IMU_OK, 'the IMU'), (ct.FLAG_FRONT_RANGE_OK, 'the front sensor'))
+                if flag in self.missing]
+        if dead:
+            return 'Nothing from {} (try switching the electronics off and on)'.format(' or '.join(dead))
+        return None
 
     def hold(self):
         self.tell_board(ct.URC_STATE_PAUSED)

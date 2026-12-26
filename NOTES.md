@@ -26,8 +26,12 @@ the IMU; the front VL6180X.
   **It's the encoder** (the ESC's forward and reverse limits were both 100%). At full throttle on the stand it counted 2100 a second forwards and 5000 in reverse, and the two
   sounded the same to Jon. The motor's limit (2300 KV at 11.4 V, 12 counts a turn) is about 5200. So reverse is about
   right, 3.9 m/s with no load, and forwards it misses more than half at speed, though pushed slowly by hand it
-  was within a few percent most times. No missions until that's fixed: the speed control goes by the encoder, so it
-  would drive over twice as fast as asked. The new mount's test: full forward and full reverse count the same.
+  was within a few percent most times. The speed control goes by the encoder, so a mission would have driven over
+  twice as fast as asked.
+  **Fixed by the new, centred mount (2026-12-26, a charged 3S):** two runs each way at full throttle on the stand gave
+  5440 and 5480 counts a second forward, 5450 and 5440 in reverse, with no wrong-way counts at speed, read errors,
+  restarts or IMU gaps. That's 4.0 m/s with no load. At a steady 21% it was only 0.2 m/s, far below a straight line up
+  to full throttle, so the 40% limit may allow much less than 1.4 m/s. To do: hold 15, 25, 40 and 60% for 3 s each.
   Easing the trigger on, the motor began near 10% forwards and 10 to 16% in reverse (`throttle_deadband` is 8).
 - **The old GT5's steering drift: it was the transmitter (tested 2026-12-23; replaced 2026-12-26).** After the GT5 is switched on, the
   steering jumps to about 1797 and slides back to 1308 in about a minute. It should be steady at 1500.
@@ -120,7 +124,7 @@ the IMU; the front VL6180X.
   start, wait for it to settle before a run; if not, make the sim match and retune the estimator.
 - Calibrating the encoder: in Jon's back yard, with a tape measure and taped lines (decided). The
   encoder is Pololu's 4761: a 6-pole magnet, 12 counts a motor turn. At about 40:1 with the pinion
-  (Jon) that's 1270 counts a metre, 0.8 mm each. First check: roll it 1 m with the motor off. (In the
+  (Jon) that's 1270 counts a metre, 0.8 mm each. Measured 2026-12-26 by hand: 1365. (In the
   sim even 475 a metre, 15:1, did the park course as well as 2000.)
 - Calibrating at a park (Jon's idea: the phone as a marker): the phone's own GPS is only good to a few
   metres, so it suits checking Crawler's GPS over long distances. Painted field lines, measured on
@@ -530,7 +534,7 @@ needs real driving (Crawler isn't drivable yet).
   tyres: Jon measured 120 mm front to back and 110 top to bottom, so the weight squashes them 10 mm
   (everything aboard but the rear sensors and the encoder). A squashed tyre rolls
   as if its radius were between the full 60 and the axle's height, 50; the usual rule (a third of the squash
-  off) gives 57, or about 1350 counts a metre at 40:1, not 1270. Do the encoder's roll test with everything aboard.
+  off) gives 57, or about 1350 counts a metre at 40:1, not 1270. (Measured 2026-12-26: 1365.)
 - The GPS box will stick out about 7 mm behind the centre rear sensor's face (estimated): check that it
   isn't in the sensor's view (27 degrees) once it's fitted.
 - **Left to build (2026-12-24):** the encoder's magnet on the motor shaft, with a new mount holding its board
@@ -549,17 +553,25 @@ needs real driving (Crawler isn't drivable yet).
   Later the same day, after the electronics were switched back on, it did count one way: 1 m pushes by hand gave
   +1199, then +1244, -1230, +1108, -1231 (forward, back, forward, back; Jon stopped on or close to the marks). So
   forward counts up (`encoder_sign` +1), and the +1108 probably lost about 120 counts: still marginal.
-  Measure `counts_per_metre` again on the new mount.
-- **Slop in the drivetrain (Jon, 2026-12-26):** the tyres can move about 25 mm without turning the motor, about 30
+  **The new, centred mount works (2026-12-26).** Pushed by hand along a 72" (1.829 m) ruler: 2470 and 2495 forward,
+  2502 and 2509 back, every count the right way. So `counts_per_metre` is 1365, within about 1%.
+- **Slop in the drivetrain (Jon, 2026-12-26):** the tyres can move about 25 mm without turning the motor, about 34
   counts the encoder never sees. Each change of direction loses up to that, so for `counts_per_metre` take up the
   slack before the start mark and push one way.
   The simulator has it now (`SLOP`, `ROLLING` in `python/crawler/sim.py`; how freely it rolls is a guess). It doesn't
   hurt the touches: over 20 seeds of the park course, flat and on hills, every claimed touch was within 0.4 mm, as it
   was without slop, with the rolling friction from a third to three times the guess on the flat, or 40 mm of slop.
   By then the robot has crept forward long enough to take up the slack. Real cones are still to do.
-- **The sensors all dead (2026-12-26):**
-  the IMU, front sensor and encoder read nothing until a restart. Cause not found. Suspect a plug or the 3.3 V to
-  the sensors.
+- **The sensors all dead after a cold start (2026-12-26, twice):**
+  the IMU, front sensor and encoder read nothing, with the STM32 running, 3.3 V measured at the regulator (the first
+  time) and everything plugged in. The second time the STM32 had started about 15 s before the Pi's kernel, so they were
+  powered up together. Switching the electronics off and on with the Pi already running brought them back. Cause not
+  found; suspect the supply dipping or rising slowly as the Pi starts. To do: a meter on the sensors' 3.3 V during a
+  cold start. Until then, cycle the electronics once the Pi is up.
+  **The check for it:** a mission won't set off, or carry on after a pause, without the IMU and front sensor
+  (`not_ready` in `python/crawler/platform.py`), and one that loses the IMU for half a second pauses until the URC says
+  go. If only the front sensor dies on the way, it carries on. The reason is in the log; the URC only shows PAUSED.
+  Driving by hand isn't affected.
 - **Crawler is fast: about 4 m/s flat out** (worked out from 2300 KV, 3S and about 40:1; Jon says it
   outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
   Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.

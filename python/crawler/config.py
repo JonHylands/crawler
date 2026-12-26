@@ -72,7 +72,7 @@ class CrawlerConfig:
     # 12 a motor turn, the gearing is about 40:1 with the pinion (GUESS), and the 4.75" (120.65 mm) tyres are about
     # 0.379 m round. Tyre squash makes it a little more. The "Drive 5 m" mission measures it.
     counts_per_metre: float = 1270.0
-    encoder_sign: int = 1               # GUESS: +1 if forward counts up
+    encoder_sign: int = 1               # measured 2026-12-26, by hand and under power: forward counts up
     imu_yaw_sign: int = 1               # measured 2026-12-21, chip side up: RVC yaw grows clockwise (upside down: -1)
     # Measured by hand on the robot, 2026-12-23: chip side up, its X pointing left and its Y back.
     imu_pitch_sign: int = -1            # so that + is nose up (nose up read -31)
@@ -81,7 +81,7 @@ class CrawlerConfig:
     # with a phone level on its pole within about 0.6 degrees (2026-12-23).
     imu_pitch_level: float = 0.0
     imu_roll_level: float = 0.0
-    steering_sign: int = 1              # GUESS: +100 steers right
+    steering_sign: int = -1             # measured 2026-12-26: +100 (2000 us) turns the front tyres left
     steering_trim: float = 0.0          # -100..100 units added to every steering command
     max_steering: float = 100.0         # the most steering the servo should be asked for
     # Motor: Spektrum Firma 2-in-1, 2300 KV, on 3S (11.1 V), geared about 40:1: about 4 m/s flat out.

@@ -12,10 +12,19 @@ On Crawler's own board (KiCad: `kicad/mainBoard`, moved from `../Roz/Cabra` 2026
 the new STM32 firmware; its link through a CP2102 adapter, tested from the laptop; the RC receiver;
 the IMU; the front VL6180X.
 
-- **RC:** left and forward are both 2000 us. With the transmitter off, the receiver sends throttle
-  1500 and holds the steering, so the STM32 still sees a signal. If the wheels turn left for left,
-  `steering_sign` must be -1.
-- **RC steering drift: it's the transmitter (tested 2026-12-23).** After the GT5 is switched on, the
+- **RC, with the new GT5 (2026-12-26):** at rest it reads 1500 within 2 us for 100 s, and comes back to 1500 each
+  time: the old one's drift is gone. Forward is 2000, reverse 1000. Switched off with full throttle and full left
+  held, the throttle goes to 1500 and the steering stays where it was, so the STM32 still sees a signal.
+  **Steering:** as the GT5 came, left is 1000, and that turns the tyres right. So 2000 us turns them left:
+  `steering_sign` is -1, in the config and the simulator. To do: reverse the steering channel in the GT5 (Jon's old one
+  was), so left is 2000. Until then RC steers backwards; missions don't use it.
+- **First run under power, on a stand (2026-12-26, slightly off-centre encoder mount):** no restart, read error or IMU
+  gap. Forward counts up and reverse down, with no wrong-way counts at speed. By the encoder, forward at 45% was only
+  0.35 m/s and at 64% 1.0, but reverse at 76% was 2.9. The config expects about 1.6, 2.4 and 3. Either the ESC is gentle
+  forwards, or the encoder misses counts that way: repeat with the new mount. (The battery was at 11.4 V, and the config
+  assumes 11.1, so that isn't it.) It started turning near 14%, not 8
+  (`throttle_deadband`, not changed yet): needs a slow test.
+- **The old GT5's steering drift: it was the transmitter (tested 2026-12-23; replaced 2026-12-26).** After the GT5 is switched on, the
   steering jumps to about 1797 and slides back to 1308 in about a minute. It should be steady at 1500.
   Restarting only the GT5 brings the whole slide back; restarting only the receiver doesn't (it carries
   on from where it was). Swinging the robot doesn't move it, so it isn't the gyro. The throttle
@@ -23,9 +32,7 @@ the IMU; the front VL6180X.
   lands near 1550 and slides again. Changing the GT5's settings
   didn't help. Working the wheel end to end for 28 s did, for a while: it then sat at exactly 1500 for
   32 s, but slid again after the next turn. Held half way left it stays put. So it's most likely a dirty or
-  worn contact at the centre of the wheel's sensor. Jon will probably buy a new transmitter (this one is
-  5 years old). Then check left and forward are still 2000 us, and what it sends when it's off. Until
-  it's fixed, don't drive by RC: it would pull to the right. Missions aren't affected: they ignore the RC.
+  worn contact at the centre of the wheel's sensor.
 - **IMU:** yaw grows clockwise with the chip side up. A disturbed plug froze it until a power cycle
   (the STM32 can't reset it): use plugs that lock.
   On the robot (2026-12-23, top of the pole, chip side up, X left, Y back): nose up reads - pitch and

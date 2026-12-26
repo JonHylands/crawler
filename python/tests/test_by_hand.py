@@ -39,7 +39,7 @@ def test_rc_drives_and_everything_is_logged(tmp_path):
     header, last = records[0], [r for r in records if r['k'] == 'c'][-1]
     assert last['nav'] == 'By hand' and last['run'] and last['mode'] == 'RC'
     assert last['thr'] == last['rc_thr'] == 20.0 and last['str'] == last['rc_str'] == 10.0
-    assert last['steer'] == pytest.approx(0.1) and last['speed'] > 0.3 and last['odo'] > 1
+    assert last['steer'] == pytest.approx(-0.1) and last['speed'] > 0.3 and last['odo'] > 1
     assert last['pos'] != [0, 0] and {'pitch', 'roll', 'rng'} <= set(last)
     keys = [lane['key'] for lane in header['lanes']]
     assert 'thr' in keys and 'roll' in keys and 'spd' not in keys

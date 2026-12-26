@@ -270,6 +270,7 @@ class CrawlerPhysics:
     """Bicycle model: (x, y) is the rear axle's centre, heading true compass degrees."""
 
     MAX_STEER = float(MAX_STEER_DEG)  # degrees of lock at full steering (platform.py)
+    SERVO_SIGN = -1                 # as on the robot: 2000 us turns the tyres left (the config must agree)
     STEER_RATE = 300.0              # degrees per second
     ESC_LAG = 0.3                   # s
     FULL_SPEED = 4.0                # m/s at full throttle
@@ -309,7 +310,7 @@ class CrawlerPhysics:
     def step(self, dt, throttle_us, steering_us):
         self.t += dt
         throttle = (throttle_us - 1500) / 5.0 if throttle_us else 0.0
-        steer_cmd = (steering_us - 1500) / 500.0 * self.MAX_STEER if steering_us else 0.0
+        steer_cmd = self.SERVO_SIGN * (steering_us - 1500) / 500.0 * self.MAX_STEER if steering_us else 0.0
         step = self.STEER_RATE * dt
         self.steer += max(-step, min(step, steer_cmd - self.steer))
         if abs(throttle) <= self.DEADBAND:

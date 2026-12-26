@@ -314,6 +314,7 @@ class OAKPerception(Perception):
         self.tilt = tilt
         self.y_down = y_down
         self.cone_height = cone_height
+        self.frame_x = (420 / 1920, 1080 / 1920) if view == 'crop' else (0.0, 1.0)     # the detector's part of the picture
         settings = {'view': view, 'fps': fps, 'record': record, 'stereo_yaw': stereo_yaw}
         self.record = record
         self.model = None
@@ -412,7 +413,7 @@ class OAKPerception(Perception):
             detections = cone_detections(self.cones[1], i['fx'], i['cx'], i['cy'], i['height'],
                                          cone_height=self.cone_height, tilt=self.tilt, pitch=pitch, roll=roll,
                                          y_down=self.y_down, min_confidence=self.min_confidence, fy=i['fy'],
-                                         image_width=i['width'])
+                                         image_width=i['width'], frame_x=self.frame_x)
             self.cones = None          # each frame's cones once: the world model counts sightings
         return detections, sectors
 

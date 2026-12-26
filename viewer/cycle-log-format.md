@@ -66,7 +66,7 @@ so on) are Roz's.
 | `tgt`, `tgt_pos` | The mission's current target and where the estimate puts it (mm). |
 | `t`, `mode`, `yaw`, `pitch`, `roll`, `odo`, `speed`, `steer` | The platform's readings: its time (s), safety mode, the IMU (degrees, the IMU's own yaw), odometer (m), measured speed (m/s), steering (-1..1, + right). |
 | `rng` | The ranges in mm, in the header's `ranges` order. Null: nothing within the sensor's range (or the sensor missing this cycle). A cycle whose sensors don't match the header's also carries them all in `rng_x`. |
-| `det` | Detections: `[kind, bearing, mm, confidence]`. |
+| `det` | Detections: `[kind, bearing, mm, confidence]`, and perhaps a fifth: `[left, top, right, bottom]`, its box in the camera's picture, 0 to 1. |
 | `gps` | A new GPS fix this cycle: `{t, lat, lon, sats, quality, hdop, speed, course}`. |
 | `volts` | Battery volts, when read. |
 | `thr`, `str`, `rc_thr`, `rc_str` | Crawler: what the speed controller and the steering servo were sent, and the RC transmitter's sticks, in percent (-100..100; null: no pulse, or the transmitter isn't heard). |

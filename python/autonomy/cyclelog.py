@@ -118,7 +118,8 @@ def sensors_record(sensors, info):
         rec['rng'] = [_mm(by_name[n].range) if n in by_name else None for n in names]
         rec['rng_x'] = [dict({k: getattr(r, k) for k in RANGE_FIELDS}, range=_mm(r.range)) for r in sensors.ranges]
     if sensors.detections:
-        rec['det'] = [[d.kind, round(d.bearing, 1), _mm(d.range), round(d.confidence, 2)] for d in sensors.detections]
+        rec['det'] = [[d.kind, round(d.bearing, 1), _mm(d.range), round(d.confidence, 2)] +
+                      ([[round(v, 3) for v in d.box]] if d.box else []) for d in sensors.detections]
     if sensors.gps is not None:
         g = sensors.gps
         rec['gps'] = {'t': _r(g.t, 3), 'lat': round(g.lat, 8), 'lon': round(g.lon, 8), 'sats': g.sats,
@@ -134,7 +135,7 @@ def sensors_from_record(rec, info):
                                range=None if x['range'] is None else x['range'] / 1000) for x in rec['rng_x']]
     else:
         ranges = [RangeReading(range=None if v is None else v / 1000, **i) for i, v in zip(info, rec.get('rng', []))]
-    detections = [Detection(kind, bearing, rng / 1000, conf) for kind, bearing, rng, conf in rec.get('det', [])]
+    detections = [Detection(kind, bearing, rng / 1000, *rest) for kind, bearing, rng, *rest in rec.get('det', [])]
     gps = GPSFix(**rec['gps']) if rec.get('gps') else None
     return Sensors(t=rec['t'], mode=rec['mode'], yaw=rec['yaw'], pitch=rec['pitch'], roll=rec['roll'],
                    odometer=rec['odo'], speed=rec['speed'], ranges=ranges, detections=detections, gps=gps,

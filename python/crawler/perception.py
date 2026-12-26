@@ -96,7 +96,8 @@ def depth_sectors(rois, columns, hfov=72.0, camera_height=0.30, tilt=-8.0, pitch
 
 
 def cone_detections(raw, fx, cx, cy, image_height, cone_height=0.46, tilt=-8.0, pitch=0.0, roll=0.0,
-                    y_down=True, min_confidence=0.54, max_range=10.0, stereo_max=6.0, fy=None, image_width=None):
+                    y_down=True, min_confidence=0.54, max_range=10.0, stereo_max=6.0, fy=None, image_width=None,
+                    frame_x=(0.0, 1.0)):
     """raw: [(confidence, xmin, ymin, xmax, ymax, x_mm, y_mm, z_mm)], the box normalised 0..1
     across the detector's input image, the position from the stereo depth inside the box (z 0
     if there was none). fx, fy, cx, cy: that image's intrinsics, pixels (fy defaults to fx;
@@ -104,7 +105,8 @@ def cone_detections(raw, fx, cx, cy, image_height, cone_height=0.46, tilt=-8.0, 
 
     Range: the stereo position when there is one, closer than stereo_max (the OAK-D Lite's
     7.5 cm baseline is good to a few metres); otherwise from the box's height and the cone's
-    (RoboMagellan: 18 inches). Bearing: from the box's centre column, which needs no depth."""
+    (RoboMagellan: 18 inches). frame_x: where that image starts across the camera's whole picture,
+    and how much of it it covers: each Detection's box is in the whole picture. Bearing: from the box's centre column, which needs no depth."""
     fy = fy or fx
     image_width = image_width or image_height
     found = []
@@ -126,5 +128,6 @@ def cone_detections(raw, fx, cx, cy, image_height, cone_height=0.46, tilt=-8.0, 
             rng = cone_height * fy / pixels
         if not 0.2 < rng < max_range:
             continue
-        found.append(Detection('cone', round(bearing_cam, 2), round(rng, 3), round(confidence, 3)))
+        found.append(Detection('cone', round(bearing_cam, 2), round(rng, 3), round(confidence, 3),
+                               [frame_x[0] + frame_x[1] * xmin, ymin, frame_x[0] + frame_x[1] * xmax, ymax]))
     return found

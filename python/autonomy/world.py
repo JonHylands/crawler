@@ -40,6 +40,7 @@ class Detection:
     bearing: float              # relative, degrees, + right
     range: float                # metres
     confidence: float           # 0..1
+    box: Optional[list] = None  # where in the camera's picture: left, top, right, bottom, 0..1
 
 
 @dataclass

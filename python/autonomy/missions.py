@@ -298,9 +298,10 @@ class DriveTest(Mission):
 
     kind = 'drive'
 
-    def __init__(self, *args, dist=5.0, **kwargs):
+    def __init__(self, *args, dist=5.0, speed=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.dist = dist
+        self.speed = speed              # m/s; None: the robot's cruise speed
         self.done = False
 
     def next_goal(self, ctx):
@@ -308,7 +309,7 @@ class DriveTest(Mission):
         if self.done:
             return None
         self.done = True
-        return GoDistance(self.dist)
+        return GoDistance(self.dist, speed=self.speed)
 
 
 class ByHand(Mission):
@@ -345,6 +346,7 @@ def mission_from_dict(d):
         kwargs['dwell'] = d.get('dwell', 5.0)
     if d['type'] == 'drive':
         kwargs['dist'] = d.get('distance', 5.0)
+        kwargs['speed'] = d.get('speed')
     mission = cls(**kwargs)
     if 'record' in d:
         mission.record = bool(d['record'])

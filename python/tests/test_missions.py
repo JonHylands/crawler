@@ -182,3 +182,13 @@ def test_drive_5_m_is_straight_while_the_gps_finds_north(seed):
     sim, controller = run('Drive 5 m', 'open', 'Tests', seed=seed, seconds=60)
     assert controller.finished_result.ok
     assert abs(sim.physics.x) < 0.15 and 4.8 < sim.physics.y < 5.6        # it starts at (0, 0), facing north
+
+
+@pytest.mark.parametrize('seed', [1, 2, 3])
+def test_drive_3_m_is_slow_and_stops_soon(seed):
+    fastest = []
+    sim, controller = run('Drive 3 m', 'open', 'Tests', seed=seed, seconds=60,
+                          on_tick=lambda s, c: fastest.append(s.physics.speed))
+    assert controller.finished_result.ok
+    assert abs(sim.physics.x) < 0.1 and 2.9 < sim.physics.y < 3.25
+    assert max(fastest) < 0.45

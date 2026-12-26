@@ -14,7 +14,7 @@ PROFILE = RobotProfile(
     width=0.28,               # GUESS
     front_offset=0.386,       # measured 2026-12-24: the pose is the rear axle's centre; the bumper is this far ahead
                               # (the front tyres stick out 12 mm further)
-    turn_radius=0.47,         # measured 2026-12-26 at the rear axle: 0.47 m right, 0.43 left (the larger)
+    turn_radius=0.44,         # measured 2026-12-26 at the rear axle: 0.44 m right, 0.43 left (the larger)
     cruise_speed=0.9,         # slow but sure-footed gearing
     search_speed=0.5,
     approach_speed=0.35,

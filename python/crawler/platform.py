@@ -24,7 +24,9 @@ from .stm32 import encoder_delta, restarted
 
 # The car from above, for the run viewer's map (mm): the pose's point is the rear axle.
 WHEELBASE_MM = 339                  # measured 2026-12-24 (Meus Racing links on the Capra; stock: 313)
-MAX_STEER_DEG = 37                  # at full steering, from the circles it drove (2026-12-26): 38 left, 36 right
+TYRE_LOCK_DEG = 50                  # where the front tyres point at full steering (Jon's pictures, 2026-12-26)
+MAX_STEER_DEG = 37                  # ...and what it turns like, from the circles it drove (37 to 38 fits the tape): with
+                                    # every wheel locked together, the front tyres slide outwards
 
 WEB_STATES = {'MISSION-STARTED': ct.URC_STATE_PAUSED, 'MISSION-ENDED': ct.URC_STATE_IDLE,
               'SHUTDOWN': ct.URC_STATE_IDLE}
@@ -321,7 +323,7 @@ class CrawlerPlatform(Platform):
         p = self.profile
         header = {'body': {'kind': 'car', 'length': int(p.length * 1000), 'width': int(p.width * 1000),
                            'front': int(p.front_offset * 1000), 'wheelbase': WHEELBASE_MM,
-                           'max_steer': MAX_STEER_DEG},
+                           'max_steer': TYRE_LOCK_DEG},
                   'config': dataclasses.asdict(self.c)}   # every setting the run used
         if self.sim_log is not None:
             header['sim'] = self.sim_log.header()

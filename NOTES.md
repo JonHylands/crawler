@@ -652,12 +652,13 @@ needs real driving (Crawler isn't drivable yet).
   halve the diameter. Do both directions; use the larger if they differ by more than a few cm,
   else the average. Caster and tyre scrub may add a little. Also worth writing down: the outside
   front tyre's circle, the widest it sweeps.
-  **Measured (2026-12-26), about three circles each way at full lock by RC, on a hard floor.** Jon's tape, middle of the
-  rear axle: 34" across turning left, 37" right, so 0.43 and 0.47 m. `turn_radius` is 0.47, and `MAX_STEER_DEG` 37 (it fits
-  38 degrees left, 36 right), not 50. Still to do: do the tyres reach their stops both ways, or does the servo stop
-  short, and is the horn off centre?
+  **Measured (2026-12-26), about three circles each way at full lock by RC, on a hard floor.** The servo's horn was loose
+  the first time: Jon's tape, middle of the rear axle, gave 34" across turning left and 37" right. Tightened: 34" and
+  35", so 0.43 and 0.44 m, and `turn_radius` is 0.44. Jon's pictures show the tyres at about 50 degrees both ways, which
+  with no slip would be 0.28 m: it turns like 37 to 38 degrees (`MAX_STEER_DEG`, 37), as the locked wheels make the
+  front slide outwards. To do: Loctite on the horn, then check again, and drive 3 m straight with the wheel let go.
   **The motor turns further than the robot goes in a turn:** every wheel is locked to every other (both differentials
-  and the transfer case, Jon), so they scrub. At full lock the encoder gave 0.53 and 0.60 m: 22 and 27% too far. The
+  and the transfer case, Jon), so they scrub. At full lock the encoder gave 20 to 27% too far (0.52 and 0.55 m with the horn tight). The
   odometer now takes that off (the cosine of the steering angle fits within 4%), and the sim does the same as the robot.
   Other ground will scrub differently. Sim, park course flat and hilly, 100 runs over five motors: 600 of 600 cones, no
   knocks or bumps, touches within 1.0 mm; without the correction, 599.

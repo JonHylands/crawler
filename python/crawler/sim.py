@@ -845,6 +845,7 @@ class FirmwareSerial:
 class SimCrawler:
     """The simulated robot: physics, firmware and Pi, stepped on one sim clock."""
 
+    STEERS_STRAIGHT = 1515          # us: as on the robot, whose tyres point a little right at 1500 (config: steering_trim)
     PHYSICS_DT = 0.01
     BOARD_DT = 0.02
 
@@ -913,7 +914,8 @@ class SimCrawler:
             self.urc.uart = self.firmware.uart(4)
 
     def step_physics(self):
-        self.physics.step(self.PHYSICS_DT, self.motor_servo.pulse_us, self.steering_servo.pulse_us)
+        steering_us = self.steering_servo.pulse_us
+        self.physics.step(self.PHYSICS_DT, self.motor_servo.pulse_us, steering_us and steering_us - self.STEERS_STRAIGHT + 1500)
         self.clock.advance(self.PHYSICS_DT)
         if self.board_on_at is not None and self.clock() >= self.board_on_at:
             self.power_back()

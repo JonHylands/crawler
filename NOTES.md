@@ -527,6 +527,10 @@ needs real driving (Crawler isn't drivable yet).
 - **A microswitch on the bumper (Jon, 2026-12-24): benched until real cones.** If touches still come up
   short (slip on the base, or the encoder), replace or add to the VL6180X with a microswitch, which feels
   the contact itself (`touch_range` in the profile, not `touch_from`).
+- **The hilly park, over 180 seeds (2026-12-26):** 3 runs fell short before the steering trim and 6 with it, which is
+  within chance; one run in each tipped over. To look into: the tip-overs, and a decoy tried again and again: on seed 1,
+  "no contact after 1.6 m" six times at the same false cone, until it gave up on the real cone 4. After a touch finds
+  nothing there, that object should count for less. The steep-hill test also runs out of time on about 1 seed in 50.
 - The hilly park is fragile for cone 1: with the sim's chances drawn in a slightly different order (while
   building the cone's base), seeds 1 and 4, or 2 and 5, got stuck on the hill on the way to it and gave up
   on it. Not the cone: worth a look when the hills are next worked on.
@@ -582,7 +586,8 @@ needs real driving (Crawler isn't drivable yet).
   (`THROTTLE_CURVE`). The motor is FOC and holds its speed on hills (Jon), so it should hold on the ground too: check.
   The integral had wound up as the robot got going, and overshot 0.9 m/s to 1.28: it's now judged against a speed that
   catches up in 0.4 s (`LAG`, a guess). Sim, park course flat and hilly, 10 seeds each with the motor as measured, 20%
-  weaker, 30% stronger, and starting 1.5% later or earlier: 600 of 600 cones, no knocks or bumps, touches within 0.9 mm.
+  weaker, 30% stronger, and starting 1.5% later or earlier (with all of the day's changes): 599 of 600 cones, one knocked
+  over, touches within 0.6 mm. (Earlier sweeps that day mixed the motors up: the script didn't reset them.)
 - **The motor never stalls (Jon, 2026-12-22).** It's a Spektrum Firma 2-in-1: a sensored brushless
   motor with FOC. The tyres spin long before it stops, and it can crawl under 10 mm/s at full torque.
   Built the same day, sim only so far:
@@ -656,12 +661,17 @@ needs real driving (Crawler isn't drivable yet).
   the first time: Jon's tape, middle of the rear axle, gave 34" across turning left and 37" right. Tightened: 34" and
   35", so 0.43 and 0.44 m, and `turn_radius` is 0.44. Jon's pictures show the tyres at about 50 degrees both ways, which
   with no slip would be 0.28 m: it turns like 37 to 38 degrees (`MAX_STEER_DEG`, 37), as the locked wheels make the
-  front slide outwards. To do: Loctite on the horn, then check again, and drive 3 m straight with the wheel let go.
+  front slide outwards.
+  **Straight ahead (2026-12-26):** at 1500 us it pulled 2 to 2.7 degrees left. Jon moved the horn one notch and adjusted the
+  link (the horn is Loctited). Now four 2 m runs, hands off, gave 1.1 to 1.4 degrees right, the same both ways along the
+  floor and whichever way the wheel was last turned, so there's no steering slack to speak of. The rest is trimmed in
+  software: `steering_trim` is 3 (1515 us), and the sim's steering is off by as much. RC needs its own trim in the
+  GT5. Circles since, by the encoder: 0.53 m left, 0.55 right, as before, so `turn_radius` stays.
   **The motor turns further than the robot goes in a turn:** every wheel is locked to every other (both differentials
   and the transfer case, Jon), so they scrub. At full lock the encoder gave 20 to 27% too far (0.52 and 0.55 m with the horn tight). The
   odometer now takes that off (the cosine of the steering angle fits within 4%), and the sim does the same as the robot.
-  Other ground will scrub differently. Sim, park course flat and hilly, 100 runs over five motors: 600 of 600 cones, no
-  knocks or bumps, touches within 1.0 mm; without the correction, 599.
+  Other ground will scrub differently. In the sim it made no clear difference to the cones: GPS and the
+  camera make up for it.
 - **Roz's viewer** could be replaced by the shared one in `viewer/` (ask before touching Roz).
 
 ## Later: moving Roz to the shared controller

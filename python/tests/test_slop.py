@@ -83,3 +83,13 @@ def test_in_a_tight_turn_the_odometer_goes_by_the_rear_axle():
     assert p.heading != heading and away > 1.0
     assert (p.wheel_distance - motor) / away == pytest.approx(1.25, abs=0.05)
     assert (platform.odometer - before) / away == pytest.approx(1.0, abs=0.04)
+
+
+def test_it_drives_straight_with_the_trim():
+    config = simulation.CONFIG
+    assert 1500 + 5 * config.steering_trim == simulation.SimCrawler.STEERS_STRAIGHT
+    sim = simulation.SimCrawler('open', 1)
+    sim.rc_throttle.pulse_us, sim.rc_steering.pulse_us = 1625, simulation.SimCrawler.STEERS_STRAIGHT
+    heading = sim.physics.heading
+    sim.advance(8.0)
+    assert sim.physics.wheel_distance > 1.0 and sim.physics.heading == pytest.approx(heading, abs=0.1)

@@ -82,7 +82,8 @@ class CrawlerConfig:
     imu_pitch_level: float = 0.0
     imu_roll_level: float = 0.0
     steering_sign: int = -1             # measured 2026-12-26: +100 (2000 us) turns the front tyres left
-    steering_trim: float = 0.0          # -100..100 units added to every steering command
+    # -100..100 units added to every steering command. At 1500 us it veered 1.3 degrees right (2026-12-26): + is left.
+    steering_trim: float = 3.0
     max_steering: float = 100.0         # the most steering the servo should be asked for
     # Motor: Spektrum Firma 2-in-1, 2300 KV, on 3S (11.1 V), geared about 40:1: about 4 m/s flat out.
     # (throttle percent, m/s), the first where the motor starts. Measured on the stand 2026-12-26, no load, squeezing the

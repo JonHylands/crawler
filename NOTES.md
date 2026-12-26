@@ -564,7 +564,15 @@ needs real driving (Crawler isn't drivable yet).
   +1199, then +1244, -1230, +1108, -1231 (forward, back, forward, back; Jon stopped on or close to the marks). So
   forward counts up (`encoder_sign` +1), and the +1108 probably lost about 120 counts: still marginal.
   **The new, centred mount works (2026-12-26).** Pushed by hand along a 72" (1.829 m) ruler: 2470 and 2495 forward,
-  2502 and 2509 back, every count the right way. So `counts_per_metre` is 1365, within about 1%.
+  2502 and 2509 back, every count the right way. So 1365 a metre, within about 1%.
+- **The first drives on its own (2026-12-26), "Drive 3 m" at 0.35 m/s, camera off.** On the stand: up to speed in half a
+  second and held within 0.02 m/s at 31 to 32% throttle, as the curve said; pause stopped the wheels in about 0.1 s, 3 cm;
+  twisted by hand, it steered back both ways. Ending a mission with the wheels turning hasn't been tried. On the basement
+  floor, three runs, slack taken up: it held its heading within a degree. By tape 2.98 m, then about 0.5 cm less and 1 cm
+  more (than 3 m, or than the first: not sure which), when it thought 3.05, 3.05 and 3.06. So it reads 2% far under
+  power, and `counts_per_metre` is now 1390. How far it drifts sideways hasn't been measured.
+  At the end the tyres locked and slid a bit on the smooth floor (Jon): the encoder doesn't see that, so it reads a
+  little further over 2% while rolling. "Drive" missions could slow down before the end, as driving to a point does.
 - **Slop in the drivetrain (Jon, 2026-12-26):** the tyres can move about 25 mm without turning the motor, about 34
   counts the encoder never sees. Each change of direction loses up to that, so for `counts_per_metre` take up the
   slack before the start mark and push one way.
@@ -572,12 +580,13 @@ needs real driving (Crawler isn't drivable yet).
   hurt the touches: over 20 seeds of the park course, flat and on hills, every claimed touch was within 0.4 mm, as it
   was without slop, with the rolling friction from a third to three times the guess on the flat, or 40 mm of slop.
   By then the robot has crept forward long enough to take up the slack. Real cones are still to do.
-- **The sensors all dead after a cold start (2026-12-26, twice):**
-  the IMU, front sensor and encoder read nothing, with the STM32 running, 3.3 V measured at the regulator (the first
-  time) and everything plugged in. The second time the STM32 had started about 15 s before the Pi's kernel, so they were
-  powered up together. Switching the electronics off and on with the Pi already running brought them back. Cause not
-  found; suspect the supply dipping or rising slowly as the Pi starts. To do: a meter on the sensors' 3.3 V during a
-  cold start. Until then, cycle the electronics once the Pi is up.
+- **The sensors all dead after a cold start (2026-12-26, three times): found and fixed.** The 3.3 V regulator (J21) feeds
+  the IMU, front sensor and encoder, and its SHDN pin (pin 1, low is off) wasn't connected to anything. With 5 V in, it
+  gave about 0.7 V out and SHDN read 0 V. Jon could make it fail by plugging the regulator in afresh, and a thumb across
+  its pins started it. A 10k resistor from pin 1 to pin 2 (its 5 V input) cured it: the IMU now powers up every time.
+  Jon's notes say it's a Pololu D36V6F3, whose page says SHDN can be left open, but it behaves like the older D24V6F3,
+  whose page says it mustn't; they share a circuit board and look alike. **Next version of the board: 10k from J21 pin 1
+  to the switched 5 V.** The front sensor is only set up when the STM32 starts, so it needs its power by then.
   **The check for it:** a mission won't set off, or carry on after a pause, without the IMU and front sensor
   (`not_ready` in `python/crawler/platform.py`), and one that loses the IMU for half a second pauses until the URC says
   go. If only the front sensor dies on the way, it carries on. The reason is in the log; the URC only shows PAUSED.
@@ -671,8 +680,9 @@ needs real driving (Crawler isn't drivable yet).
   **Straight ahead (2026-12-26):** at 1500 us it pulled 2 to 2.7 degrees left. Jon moved the horn one notch and adjusted the
   link (the horn is Loctited). Now four 2 m runs, hands off, gave 1.1 to 1.4 degrees right, the same both ways along the
   floor and whichever way the wheel was last turned, so there's no steering slack to speak of. The rest is trimmed in
-  software: `steering_trim` is 3 (1515 us), and the sim's steering is off by as much. RC needs its own trim in the
-  GT5. Circles since, by the encoder: 0.53 m left, 0.55 right, as before, so `turn_radius` stays.
+  software: `steering_trim` is 3 (1515 us), and the sim's steering is off by as much. RC has its own trim in the
+  GT5: L15, which takes effect once the wheel is moved. Four more runs by RC at 1515: 0.2 to 0.3 degrees right, under 2
+  degrees of turn in 2 m or so. Circles since, by the encoder: 0.53 m left, 0.55 right, as before, so `turn_radius` stays.
   **The motor turns further than the robot goes in a turn:** every wheel is locked to every other (both differentials
   and the transfer case, Jon), so they scrub. At full lock the encoder gave 20 to 27% too far (0.52 and 0.55 m with the horn tight). The
   odometer now takes that off (the cosine of the steering angle fits within 4%), and the sim does the same as the robot.

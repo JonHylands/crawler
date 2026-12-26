@@ -69,9 +69,9 @@ def _interpolate(points, x):
 @dataclass
 class CrawlerConfig:
     # Encoder counts (x4 quadrature) per metre driven: the encoder (Pololu 4761, a 6-pole magnet) gives
-    # 12 a motor turn, and the gearing is about 40:1. Measured 2026-12-26, pushed by hand along a 72" ruler: 2470
-    # and 2495 forward, 2502 and 2509 back. The "Drive 5 m" mission checks it.
-    counts_per_metre: float = 1365.0
+    # 12 a motor turn, and the gearing is about 40:1. Measured 2026-12-26: 1365 pushed by hand along a
+    # 72" ruler, but 1390 driving itself ("Drive 3 m", three times, by tape). "Drive 5 m" outdoors checks it.
+    counts_per_metre: float = 1390.0
     encoder_sign: int = 1               # measured 2026-12-26, by hand and under power: forward counts up
     imu_yaw_sign: int = 1               # measured 2026-12-21, chip side up: RVC yaw grows clockwise (upside down: -1)
     # Measured by hand on the robot, 2026-12-23: chip side up, its X pointing left and its Y back.

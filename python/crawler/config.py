@@ -11,7 +11,7 @@ from autonomy.robot import RobotProfile
 PROFILE = RobotProfile(
     name='CRAWLER',
     length=0.495,             # measured 2026-12-24: the front of the tyres to the back of the GPS box, m
-    width=0.28,               # GUESS
+    width=0.25,               # measured 2026-12-26: over the front tyres (245 mm at the back)
     front_offset=0.386,       # measured 2026-12-24: the pose is the rear axle's centre; the bumper is this far ahead
                               # (the front tyres stick out 12 mm further)
     turn_radius=0.44,         # measured 2026-12-26 at the rear axle: 0.44 m right, 0.43 left (the larger)

@@ -1,6 +1,8 @@
 """The goal engine: the stack, success checked all the way down, budgets, interrupts, and
 unwinding on conditions."""
 
+import pytest
+
 from autonomy.engine import (ABANDONED, FAILED, SUCCEEDED, TIMED_OUT, Done, Goal, GoalEngine, Intent, Monitor,
                              Push)
 from autonomy.geometry import Pose
@@ -244,6 +246,31 @@ def test_far_avoid_remembers_until_driven_past():
     ctx = _far_avoid_ctx(y=py + 0.9, t=12.0)
     layer.remember(ctx, [], [])
     assert layer.memory == {}
+
+
+@pytest.mark.parametrize('bearing, rng, avoids', [
+    (-24.0, 1.5, False),        # a box in the basement, 2026-12-26: 0.6 m to the left, and it swerved 25 degrees
+    (-24.0, 0.8, True),         # the same angle nearer: 0.3 m to the side
+    (0.0, 1.5, True), (-12.0, 1.5, True)])
+def test_far_avoid_leaves_alone_what_it_will_pass_clear_of(bearing, rng, avoids):
+    from autonomy.engine import Intent
+    from autonomy.subsumption import FarAvoid
+    from autonomy.world import RangeReading
+    ctx = _far_avoid_ctx(depth=[RangeReading('d', bearing, rng, 4.0, 4.8, 'depth')])
+    intent = FarAvoid().propose(ctx, Intent(0.35, 0.0, None, 'ahead'), [])
+    assert (intent is not None) == avoids
+
+
+def test_far_avoid_does_not_dodge_into_what_is_beside_it():
+    from autonomy.engine import Intent
+    from autonomy.subsumption import FarAvoid
+    from autonomy.world import RangeReading
+    ahead = [RangeReading('l', -9.6, 1.4, 4.0, 4.8, 'depth'), RangeReading('r', 9.6, None, 4.0, 4.8, 'depth')]
+    ctx, layer = _far_avoid_ctx(depth=ahead), FarAvoid()
+    assert 'going right' in layer.propose(ctx, Intent(0.9, 0.0, None, 'ahead'), []).reason       # more room there
+    layer = FarAvoid()
+    layer.memory = {(0, 0): [0.5, 0.6, 0.0]}             # a tree beside the nose on the right, out of view
+    assert 'going left' in layer.propose(ctx, Intent(0.9, 0.0, None, 'ahead'), []).reason
 
 
 def test_far_avoid_forgets_what_it_now_sees_past():

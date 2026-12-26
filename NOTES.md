@@ -573,6 +573,20 @@ needs real driving (Crawler isn't drivable yet).
   power, and `counts_per_metre` is now 1390. How far it drifts sideways hasn't been measured.
   At the end the tyres locked and slid a bit on the smooth floor (Jon): the encoder doesn't see that, so it reads a
   little further over 2% while rolling. "Drive" missions could slow down before the end, as driving to a point does.
+- **First drive with the camera on (2026-12-26), same mission.** 1 cm past 3 m by tape (it thought 2). It swerved 25
+  degrees round a box it would have passed 0.6 m to the side of, and ended 10 to 15 cm right of its line (it thought 28).
+  `FarAvoid` took anything nearer than 1.6 m within 24 degrees as in the way; now it must also come within 25 cm of the
+  robot's side (`PATH_MARGIN`). That showed up another fault: dodging one tree, it could turn into another beside its nose,
+  out of the camera's view (4 random woods in 900). It now looks at what it remembers there first: 1 in 1800, and that
+  one only because the sim's body is a circle 44 cm across, when the robot is 25 wide. The robot is 250 mm wide over the front tyres, 245
+  over the back, now in the profile (it was a guess of 280).
+- **ConeSlayer on a real cone (2026-12-26, basement, standing still).** 20 frames a second, found in every frame at
+  about 2, 2.9 and 3.9 m from the camera dead ahead, and 3.9 m off 15 degrees left, 91 to 95% sure. Distance by stereo 2.11, 2.82 and 4.23 m, by
+  the cone's size 2.05, 2.79 and 3.87, when it was about 2, 2.88 and 3.88 (taped from
+  the back tyre to the cone's base, less 25 cm to the camera, plus a guessed 13 to its middle): size may be better past 3 m. A strip of red
+  tape on the floor scored up to 53% (the cut-off is 54), and once 85% in the drive. Yet in that drive it reported the
+  cone, 2.5 to 4 m off and 14 to 20 degrees left, only once before the last half second. Not explained: try it moving,
+  filmed. (With `camera_record` off the detector manages only 1 or 2 frames a second: leave it on.)
 - **Slop in the drivetrain (Jon, 2026-12-26):** the tyres can move about 25 mm without turning the motor, about 34
   counts the encoder never sees. Each change of direction loses up to that, so for `counts_per_metre` take up the
   slack before the start mark and push one way.

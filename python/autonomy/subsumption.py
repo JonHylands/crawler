@@ -230,6 +230,7 @@ class FarAvoid(Layer):
     CLEAR_FROM = 0.6              # m from the camera: closer, it can't vouch for clear space
     CLEAR_MARGIN = 0.3            # m short of a sector's reading counts as seen clear
     SIDE_CLEARANCE = 0.6          # m beyond half the robot's width
+    PATH_MARGIN = 0.25            # m beyond half the robot's width: closer to its path than this is in the way
 
     def __init__(self, path_half_width=22.0, turn=35.0):
         self.path_half_width = path_half_width
@@ -320,7 +321,7 @@ class FarAvoid(Layer):
             want_turn = ((below.heading - ctx.pose.heading) + 180) % 360 - 180
         elif below.steer is not None:
             want_turn = below.steer * 90
-        ahead = self.in_path_intent(ctx, below, sectors)
+        ahead = self.in_path_intent(ctx, below, sectors, exclusions=exclusions)
         if ahead is not None:
             return ahead
         if abs(want_turn) > 12 and self.side_blocked(ctx, 1 if want_turn > 0 else -1, exclusions):
@@ -335,8 +336,8 @@ class FarAvoid(Layer):
 
     def in_path_intent(self, ctx, below, sectors, want=None, not_side=0, exclusions=()):
         """Something in the path (toward `want`, relative degrees; default where the navigator
-        wants to go): steer round it, to the side with more room (not `not_side`, where something
-        remembered is close beside the nose, unless the other side is blocked too)."""
+        wants to go): steer round it, to the side with more room (not toward something remembered
+        close beside the nose, or `not_side`, unless the other side is blocked too)."""
         p = ctx.profile
         if not sectors:
             return None
@@ -345,8 +346,14 @@ class FarAvoid(Layer):
             if below.heading is not None:
                 want = ((below.heading - ctx.pose.heading) + 180) % 360 - 180
                 want = clamp(want, -35.0, 35.0)
+        half = p.width / 2 + self.PATH_MARGIN
+
+        def aside(s):
+            """How far to the side of the path it is (m), at the nearest edge of its sector."""
+            return s.range * math.sin(math.radians(max(0.0, abs(s.bearing - want) - s.fov / 2)))
+
         in_path = [s for s in sectors if abs(s.bearing - want) <= self.path_half_width + s.fov / 2
-                   and s.blocked_within(p.slow_range)]
+                   and s.blocked_within(p.slow_range) and aside(s) < half]
         if not in_path:
             return None
         nearest = min(in_path, key=lambda s: s.range)
@@ -357,8 +364,8 @@ class FarAvoid(Layer):
             return min(ranges) if ranges else 0.0
 
         side = 1.0 if room(1) >= room(-1) else -1.0
-        if not_side and side == not_side and not self.side_blocked(ctx, -not_side, exclusions):
-            side = -float(not_side)
+        if (side == not_side or self.side_blocked(ctx, side, exclusions)) and not self.side_blocked(ctx, -side, exclusions):
+            side = -side
         if p.turn_radius > 0 and nearest.range < max(0.35, p.turn_radius * 0.6):
             # Too close to steer round going forward: back up, swinging the nose toward the room.
             return Intent(-p.reverse_speed * 0.7, None, -side,

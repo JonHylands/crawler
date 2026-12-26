@@ -4,6 +4,7 @@
   "distance": 3.0,
   "speed": 0.35,
   "time_limit": 60,
-  "_comment": "The first drive on its own, indoors: straight and slow. Mark the start and the stop, and compare with the odometer.",
+  "record": true,
+  "_comment": "The first drive on its own, indoors: straight and slow. Mark the start and the stop, and compare with the odometer. It films itself.",
   "sim_world": "open"
 }

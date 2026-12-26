@@ -536,3 +536,64 @@ class ConeObjective(Goal):
         if self.object_id is not None:
             d['object'] = self.object_id
         return d
+
+
+class TouchAhead(Goal):
+    """Touch the cone in plain view ahead, once: for a first try, or indoors. It doesn't set off until it
+    has seen a cone well, and doesn't search or try again: whatever goes wrong, it stops there."""
+
+    name = 'Touch the cone ahead'
+    LOOK_S = 5.0                # to see one, standing still
+    SIGHTINGS = 10
+    WITHIN = 25.0               # degrees either side of straight ahead
+    MAX_CREEP = 0.8             # m, once it's just ahead
+
+    def __init__(self, max_range=4.0, back_off=0.5, budget_s=60.0):
+        super().__init__(budget_s=budget_s)
+        self.max_range = max_range
+        self.back_off = back_off
+
+    def on_start(self, ctx):
+        self.object_id = None
+        self.touched = False
+        self.looking_since = ctx.now
+        self.set_phase('looking')
+
+    def cone(self, ctx):
+        """The nearest cone seen well, ahead and near enough."""
+        ahead = [o for o in ctx.snapshot.objects_of('cone', 0.8)
+                 if o.sightings >= self.SIGHTINGS and abs(ctx.pose.relative_bearing_to(o.x, o.y)) <= self.WITHIN
+                 and ctx.pose.distance_to(o.x, o.y) <= self.max_range]
+        return min(ahead, key=lambda o: ctx.pose.distance_to(o.x, o.y), default=None)
+
+    def step(self, ctx):
+        if self.phase == 'looking':
+            cone = self.cone(ctx)
+            if cone is not None:
+                self.object_id = cone.id
+                self.set_phase('approach')
+            elif ctx.now - self.looking_since > self.LOOK_S:
+                return Done(FAILED, 'no cone seen within {:.0f} m ahead'.format(self.max_range))
+            else:
+                return Intent(0.0, None, 0.0, 'looking for a cone')
+        if self.phase == 'approach':
+            return Push(Approach(self.object_id))
+        if self.phase == 'touch':
+            return Push(Touch(self.object_id, max_creep=self.MAX_CREEP))
+        if self.phase == 'back off':
+            return Push(BackOff(self.back_off))
+        return Done(SUCCEEDED, 'touched the cone')
+
+    def child_finished(self, child, result, ctx):
+        if child.interrupt:
+            return None
+        if not result.ok and not self.touched:
+            return Done(FAILED, '{}: {}'.format(child.name.lower(), result.reason))
+        if isinstance(child, Approach):
+            self.set_phase('touch')
+        elif isinstance(child, Touch):
+            self.touched = True
+            self.set_phase('back off')
+        elif isinstance(child, BackOff):
+            self.set_phase('done')
+        return None

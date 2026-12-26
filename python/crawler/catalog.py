@@ -20,7 +20,7 @@ CATEGORIES = [
     ('Courses', '#FF9800', 'RoboMagellan courses and waypoint loops: start paused, tap to go.',
      ('robomagellan', 'waypoints')),
     ('Normal', '#FFB74D', 'Out and back: drive to a place and come home.', ('out-and-back',)),
-    ('Tests', '#26A69A', 'Drive tests, and recording RC driving.', ('drive', 'by-hand')),
+    ('Tests', '#26A69A', 'Drive tests, and recording RC driving.', ('drive', 'touch-ahead', 'by-hand')),
 ]
 SIM_CATEGORY = ('Sim tests', '#90A4AE', 'Tests written for a sim world: not offered on the robot.')
 
@@ -29,6 +29,7 @@ DESCRIPTIONS = {
     'waypoints': 'Drives to {n} waypoints in turn.',
     'out-and-back': 'Drives to {dest}, waits, and comes home.',
     'by-hand': 'You drive by RC, and it logs everything. Tap to go; pause stops the robot.',
+    'touch-ahead': 'Drives to the cone it can see ahead, touches it, backs off and stops. One try.',
     'drive': 'Drives straight {dist} m, for calibrating the encoder and steering trim.',
 }
 

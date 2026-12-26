@@ -585,8 +585,17 @@ needs real driving (Crawler isn't drivable yet).
   the cone's size 2.05, 2.79 and 3.87, when it was about 2, 2.88 and 3.88 (taped from
   the back tyre to the cone's base, less 25 cm to the camera, plus a guessed 13 to its middle): size may be better past 3 m. A strip of red
   tape on the floor scored up to 53% (the cut-off is 54), and once 85% in the drive. Yet in that drive it reported the
-  cone, 2.5 to 4 m off and 14 to 20 degrees left, only once before the last half second. Not explained: try it moving,
-  filmed. (With `camera_record` off the detector manages only 1 or 2 frames a second: leave it on.)
+  cone, 2.5 to 4 m off and 14 to 20 degrees left, only once before the last half second, and not at all in the 6 s
+  it stood waiting to go, 5 m off. Not explained (there's no film of that one; other orange things have been moved since).
+  **Filmed, the same drive again was fine:** the cone in view and reported from 4.85 m, standing or moving, never lost
+  for more than 0.11 s, 64 to 97% sure, always within 65 cm of one spot, and nothing else reported, tape included. No
+  swerve for the box; heading within a degree; 7 cm past 3 m and 8 cm right by tape (it thought 5.5 and 3: a degree out
+  in aiming it would do that). (With `camera_record` off the detector manages only 1 or 2 frames a second: leave it on.)
+- **First real cone touched on its own (2026-12-26), "Touch cone":** the cone about 3.4 m ahead of the camera, basement,
+  no GPS, first try (`goals.TouchAhead`: sees it well before it moves, one attempt, no searching). Seen from 3.4 m to
+  0.46, 65 to 97% sure. The front sensor picked it up at 183 mm and read steadily down: 145, 102, 66, 47, 30, 18, 7 as it
+  was judged touching, by odometer. It dented the cone's side about 25 mm at most: a good solid touch (Jon). The nose rose 5 degrees, from the front tyres climbing the base, probably. It backed
+  off 0.5 m; 20 s in all. In the sim, 480 of 480. (Film and logs: `python/logs`, not in git.)
 - **Slop in the drivetrain (Jon, 2026-12-26):** the tyres can move about 25 mm without turning the motor, about 34
   counts the encoder never sees. Each change of direction loses up to that, so for `counts_per_metre` take up the
   slack before the start mark and push one way.

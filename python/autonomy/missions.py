@@ -14,8 +14,8 @@ Mission files are JSON:
                {"name": "F", "x": 30.0, "y": -4.0, "role": "final"}],
      "geofence": [[x, y], ...]}               # optional, world metres
 
-Types: robomagellan, waypoints, out-and-back, drive (a straight test run),
-by-hand (logs a person driving). "record": true records the cameras too.
+Types: robomagellan, waypoints, out-and-back, drive (a straight test run), touch-ahead (the cone in
+view, once), by-hand (logs a person driving). "record": true records the cameras too.
 x and y are metres east and north of the start (or of origin, if given).
 """
 
@@ -26,7 +26,7 @@ from typing import Optional
 
 from .engine import Result, SUCCEEDED, FAILED, ABANDONED
 from .geometry import LocalFrame, distance
-from .goals import ConeObjective, Visit, Wait, GoDistance, GoToward, travel_budget
+from .goals import ConeObjective, Visit, Wait, GoDistance, GoToward, TouchAhead, travel_budget
 
 
 @dataclass
@@ -312,6 +312,33 @@ class DriveTest(Mission):
         return GoDistance(self.dist, speed=self.speed)
 
 
+class TouchTest(Mission):
+    """Touch the cone it can see ahead, once, and back off (goals.TouchAhead). Needs no GPS."""
+
+    kind = 'touch-ahead'
+
+    def __init__(self, *args, max_range=4.0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.max_range = max_range
+        self.done = False
+        self.result = None
+
+    def next_goal(self, ctx):
+        super().next_goal(ctx)
+        if self.done:
+            return None
+        self.done = True
+        return TouchAhead(self.max_range)
+
+    def goal_finished(self, goal, result, ctx):
+        super().goal_finished(goal, result, ctx)
+        if isinstance(goal, TouchAhead):
+            self.result = result
+
+    def final_result(self, ctx):
+        return self.result or super().final_result(ctx)
+
+
 class ByHand(Mission):
     """A person drives with the robot's own remote control; the robot only watches and logs. The
     URC starts and pauses it like any mission, and pausing still stops the robot."""
@@ -322,7 +349,7 @@ class ByHand(Mission):
 
 
 MISSION_TYPES = {'by-hand': ByHand, 'robomagellan': RoboMagellan, 'waypoints': Waypoints, 'out-and-back': OutAndBack,
-                 'drive': DriveTest}
+                 'drive': DriveTest, 'touch-ahead': TouchTest}
 
 
 def mission_from_dict(d):
@@ -347,6 +374,8 @@ def mission_from_dict(d):
     if d['type'] == 'drive':
         kwargs['dist'] = d.get('distance', 5.0)
         kwargs['speed'] = d.get('speed')
+    if d['type'] == 'touch-ahead':
+        kwargs['max_range'] = d.get('max_range', 4.0)
     mission = cls(**kwargs)
     if 'record' in d:
         mission.record = bool(d['record'])

@@ -1,0 +1,9 @@
+{
+  "name": "Touch cone",
+  "type": "touch-ahead",
+  "max_range": 4.0,
+  "time_limit": 90,
+  "record": true,
+  "_comment": "The first real cone, indoors: one cone in plain view, 2 to 3.5 m ahead, with 2 m clear behind it. It films itself.",
+  "sim_world": "open"
+}

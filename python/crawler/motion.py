@@ -2,25 +2,39 @@
 
 Ackermann steering: steer toward the wanted heading in proportion to the error. Reversing,
 the wheels turn the other way to swing the nose toward it. Speed: feed-forward from the
-throttle-to-speed slope, an integral on the encoder speed's error (hills, grass), the ESC's
-deadband skipped over, and a slew limit so the drivetrain isn't shocked.
+measured throttle curve (which skips over the ESC's deadband), an integral on the encoder speed's
+error (the ESC holds its speed on hills, so that's small), and a slew limit so the drivetrain isn't shocked.
 """
 
 from autonomy.geometry import heading_difference, clamp
+
+
+def interpolate(points, x):
+    """y at x along ((x, y), ...) in rising x, held at its ends."""
+    if x <= points[0][0]:
+        return points[0][1]
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return points[-1][1]
 
 
 class AckermannModel:
 
     def __init__(self, config):
         self.c = config
+        self.throttle_at = tuple((speed, percent) for percent, speed in config.throttle_curve)
         self.integral = 0.0
+        self.expected = 0.0     # m/s: what the speed should have got to by now
         self.throttle = 0.0
         self.steering = 0.0
 
     SLOWING = 0.1           # m/s: the most overspeed the integral takes notice of
+    LAG = 0.4               # s: how far the speed trails what's asked for, from the ESC and the slew limit (GUESS)
 
     def reset(self):
         self.integral = 0.0
+        self.expected = 0.0
         self.throttle = 0.0
         self.steering = 0.0
 
@@ -42,6 +56,7 @@ class AckermannModel:
         want = intent.speed
         if abs(want) < 1e-3:
             self.integral = 0.0
+            self.expected = measured_speed
             target = 0.0
         else:
             if (want > 0) != (measured_speed > 0.05) and abs(measured_speed) > 0.05:
@@ -49,18 +64,21 @@ class AckermannModel:
             # Never throttle the other way to slow down: across the deadband that's a lurch backwards.
             # The least is none, and the motor's drag brake slows it.
             way = 1.0 if want > 0 else -1.0
-            error = want - measured_speed
+            # Judged against a speed that catches up as the motor does. Against `want` itself it would wind up
+            # while the robot gets going, and overshoot: the throttle curve is steep there.
+            self.expected += (want - self.expected) * min(1.0, dt / self.LAG)
+            error = self.expected - measured_speed
             if way * error < -self.SLOWING:                # much too fast: it's slowing already, so don't
                 error = -way * self.SLOWING                # wind the integral down as if it weren't
             self.integral += c.speed_gain * error * dt
-            start = way * c.throttle_deadband + 100.0 * want / c.full_throttle_speed
+            start = way * interpolate(self.throttle_at, abs(want))
             self.integral = clamp(self.integral, -c.max_throttle / 2, c.max_throttle / 2)
             if way * (start + self.integral) < 0:
                 self.integral = -start
             target = clamp(start + self.integral, -c.max_throttle, c.max_throttle)
         step = c.throttle_slew * dt if dt > 0 else c.throttle_slew * 0.05
         self.throttle += clamp(target - self.throttle, -step, step)
-        if target == 0.0 and abs(self.throttle) < c.throttle_deadband:
+        if target == 0.0 and abs(self.throttle) < c.throttle_curve[0][0]:
             self.throttle = 0.0
         return self.throttle
 

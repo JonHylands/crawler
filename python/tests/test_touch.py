@@ -138,7 +138,7 @@ def test_every_touch_claimed_in_the_park_is_real(monkeypatch, seed, encoder_erro
     assert max(c['pushed'] for c in sim.course.cones) <= 0.03
 
 
-def drive_at_cone(yaw=0.0, across=0.0, seconds=12.0, speed_us=1534):
+def drive_at_cone(yaw=0.0, across=0.0, seconds=12.0, speed_us=1545):
     """Crawler creeping (3 cm/s) straight at one of Jon's cones 0.25 m ahead, its base turned yaw degrees
     and the cone `across` m right of the robot's line. Returns the physics, the cone, and the bumper's
     gap to the body when the first tyre met the base."""

@@ -40,6 +40,7 @@ from autonomy import log as text_log
 from autonomy.log import log
 
 from .config import CONFIG, PROFILE, front_reading
+from .motion import interpolate
 from .firmware import Firmware, SimClock
 from .bioloid import BioloidMaster
 from .stm32 import STM32Board
@@ -273,8 +274,9 @@ class CrawlerPhysics:
     SERVO_SIGN = -1                 # as on the robot: 2000 us turns the tyres left (the config must agree)
     STEER_RATE = 300.0              # degrees per second
     ESC_LAG = 0.3                   # s
-    FULL_SPEED = 4.0                # m/s at full throttle
-    DEADBAND = 6.0                  # percent
+    # (throttle percent, m/s) as measured on the stand, 2026-12-26: the robot's own, whatever the config says of it
+    THROTTLE_CURVE = ((7.5, 0.0), (10.0, 0.06), (20.0, 0.19), (30.0, 0.33), (35.0, 0.40), (40.0, 0.69),
+                      (50.0, 1.30), (60.0, 1.95), (70.0, 2.53), (100.0, 4.0))
     GRIP = 40.0                     # degrees: a steeper climb spins the tyres (grass, say)
     TIPS_OVER = 35.0                # degrees sideways: over it goes (GUESS: tall for its width)
     SLOP = 0.025                    # m the tyres can move without turning the motor (Jon, 2026-12-26)
@@ -313,10 +315,7 @@ class CrawlerPhysics:
         steer_cmd = self.SERVO_SIGN * (steering_us - 1500) / 500.0 * self.MAX_STEER if steering_us else 0.0
         step = self.STEER_RATE * dt
         self.steer += max(-step, min(step, steer_cmd - self.steer))
-        if abs(throttle) <= self.DEADBAND:
-            target = 0.0
-        else:
-            target = (throttle - math.copysign(self.DEADBAND, throttle)) / (100 - self.DEADBAND) * self.FULL_SPEED
+        target = math.copysign(interpolate(self.THROTTLE_CURVE, abs(throttle)), throttle)
         if self.tipped:
             target = 0.0
         self.wheel_speed += (target - self.wheel_speed) * min(1.0, dt / self.ESC_LAG)

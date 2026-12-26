@@ -22,19 +22,19 @@ def drive(p, throttle_us, seconds):
 
 def test_changing_direction_the_motor_takes_up_the_slack_first():
     p = physics()
-    drive(p, 1560, 3.0)
+    drive(p, 1625, 3.0)
     assert p.slack == 0.0                                   # pushing
     y, motor = p.y, p.wheel_distance
-    drive(p, 1440, 3.0)
+    drive(p, 1375, 3.0)
     assert p.slack == SLOP                                  # pulling back
     assert (p.y - y) - (p.wheel_distance - motor) == pytest.approx(SLOP)
 
 
 def test_one_way_with_the_slack_taken_up_the_encoder_is_right():
     p = physics()
-    drive(p, 1560, 2.0)
+    drive(p, 1625, 2.0)
     y, motor = p.y, p.wheel_distance
-    drive(p, 1560, 3.0)
+    drive(p, 1625, 3.0)
     assert p.y - y > 0.5
     assert p.y - y == pytest.approx(p.wheel_distance - motor)
 
@@ -61,6 +61,6 @@ def test_on_a_slope_it_settles_back_through_the_slack():
 def test_no_slop_no_difference():
     p = physics()
     p.SLOP = p.slack = 0.0
-    for throttle_us in (1560, 1500, 1440):
+    for throttle_us in (1625, 1500, 1375):
         drive(p, throttle_us, 2.0)
         assert p.y == pytest.approx(p.wheel_distance)

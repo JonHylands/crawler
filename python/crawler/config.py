@@ -85,10 +85,12 @@ class CrawlerConfig:
     steering_trim: float = 0.0          # -100..100 units added to every steering command
     max_steering: float = 100.0         # the most steering the servo should be asked for
     # Motor: Spektrum Firma 2-in-1, 2300 KV, on 3S (11.1 V), geared about 40:1: about 4 m/s flat out.
-    full_throttle_speed: float = 4.0    # m/s at throttle 100: measured on the stand 2026-12-26 (5450 counts/s), no load
-    throttle_deadband: float = 8.0      # GUESS: the ESC does nothing below this (percent)
+    # (throttle percent, m/s), the first where the motor starts. Measured on the stand 2026-12-26, no load, squeezing the
+    # trigger slowly; reverse is the same. Gentle up to about 35%, then steep. Reverse works at once (no brake first).
+    throttle_curve: tuple = ((7.5, 0.0), (10.0, 0.06), (20.0, 0.19), (30.0, 0.33), (35.0, 0.40), (40.0, 0.69),
+                             (50.0, 1.30), (60.0, 1.95), (70.0, 2.53), (100.0, 4.0))
     speed_gain: float = 30.0            # throttle percent per m/s of speed error (integral, per s)
-    max_throttle: float = 40.0          # never ask for more than this (percent): about 1.4 m/s, if the encoder fails
+    max_throttle: float = 50.0          # never ask for more than this (percent): about 1.3 m/s, if the encoder fails
     throttle_slew: float = 150.0        # percent per second
     heading_gain: float = 2.2           # steering units per degree of heading error
     front_ahead: float = 0.386          # measured 2026-12-24: the bumper's face, ahead of the rear axle (m)

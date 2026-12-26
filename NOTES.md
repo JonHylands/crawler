@@ -16,8 +16,8 @@ the IMU; the front VL6180X.
   time: the old one's drift is gone. Forward is 2000, reverse 1000. Switched off with full throttle and full left
   held, the throttle goes to 1500 and the steering stays where it was, so the STM32 still sees a signal.
   **Steering:** as the GT5 came, left is 1000, and that turns the tyres right. So 2000 us turns them left:
-  `steering_sign` is -1, in the config and the simulator. To do: reverse the steering channel in the GT5 (Jon's old one
-  was), so left is 2000. Until then RC steers backwards; missions don't use it.
+  `steering_sign` is -1, in the config and the simulator. Jon has since set channel 1 to REV in the GT5 (it was NOR), as
+  on the old one, so left should now be 2000: to check.
 - **First run under power, on a stand (2026-12-26, slightly off-centre encoder mount):** no restart, read error or IMU
   gap. Forward counts up and reverse down, with no wrong-way counts at speed. By the encoder, forward at 45% was only
   0.35 m/s and at 64% 1.0, but reverse at 76% was 2.9. The config expects about 1.6, 2.4 and 3. Either the ESC is gentle
@@ -30,9 +30,9 @@ the IMU; the front VL6180X.
   twice as fast as asked.
   **Fixed by the new, centred mount (2026-12-26, a charged 3S):** two runs each way at full throttle on the stand gave
   5440 and 5480 counts a second forward, 5450 and 5440 in reverse, with no wrong-way counts at speed, read errors,
-  restarts or IMU gaps. That's 4.0 m/s with no load. At a steady 21% it was only 0.2 m/s, far below a straight line up
-  to full throttle, so the 40% limit may allow much less than 1.4 m/s. To do: hold 15, 25, 40 and 60% for 3 s each.
-  Easing the trigger on, the motor began near 10% forwards and 10 to 16% in reverse (`throttle_deadband` is 8).
+  restarts or IMU gaps. That's 4.0 m/s with no load. Below about 35% throttle it's far
+  gentler than a straight line up to that: see the throttle curve, below.
+  Easing the trigger on, the motor began near 10% forwards and 10 to 16% in reverse (7 to 8% both ways on the new mount).
 - **The old GT5's steering drift: it was the transmitter (tested 2026-12-23; replaced 2026-12-26).** After the GT5 is switched on, the
   steering jumps to about 1797 and slides back to 1308 in about a minute. It should be steady at 1500.
   Restarting only the GT5 brings the whole slide back; restarting only the receiver doesn't (it carries
@@ -574,8 +574,15 @@ needs real driving (Crawler isn't drivable yet).
   Driving by hand isn't affected.
 - **Crawler is fast: about 4 m/s flat out** (worked out from 2300 KV, 3S and about 40:1; Jon says it
   outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
-  Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.
-  Measure it, and the throttle deadband, before it drives itself.
+  Then 4.0, with the throttle held to 40%. Measured 2026-12-26: 4.0 on the stand.
+- **The throttle curve (measured 2026-12-26, on the stand, squeezing the trigger slowly):** the motor starts at 7 to 8%;
+  20% gives 0.19 m/s, 30% 0.33, 35% 0.40, 40% 0.69, 50% 1.30, 60% 1.95, 70% 2.53, 100% 4.0. Reverse is the same. The code's
+  straight line expected 0.48 at 20%, and the old 40% limit wouldn't have reached the 0.9 m/s cruise. Now the controller
+  starts from the curve (`throttle_curve` in `python/crawler/config.py`), the limit is 50%, and the sim has the same curve
+  (`THROTTLE_CURVE`). The motor is FOC and holds its speed on hills (Jon), so it should hold on the ground too: check.
+  The integral had wound up as the robot got going, and overshot 0.9 m/s to 1.28: it's now judged against a speed that
+  catches up in 0.4 s (`LAG`, a guess). Sim, park course flat and hilly, 10 seeds each with the motor as measured, 20%
+  weaker, 30% stronger, and starting 1.5% later or earlier: 600 of 600 cones, no knocks or bumps, touches within 0.9 mm.
 - **The motor never stalls (Jon, 2026-12-22).** It's a Spektrum Firma 2-in-1: a sensored brushless
   motor with FOC. The tyres spin long before it stops, and it can crawl under 10 mm/s at full torque.
   Built the same day, sim only so far:
@@ -593,9 +600,10 @@ needs real driving (Crawler isn't drivable yet).
   (it holds its speed under load: leave it on), forward force 100%, reverse 50%, drag brake 80% at
   rate 4, punch 5, cutoff medium, BEC 6 V. Jon checked them with the box
   (2026-12-26): forward and reverse are both 100%, and were before the full-throttle runs. They stay there: he likes
-  that for RC crawling, the code needs them to match, and it limits its own throttle (`max_throttle`, 40%). Drag brake
+  that for RC crawling, the code needs them to match, and it limits its own throttle (`max_throttle`, 50%). Drag brake
   level 4 (the box shows levels, the manual percentages): it holds the robot at neutral. Punch 1 or 2 suggested. Measure
-  `full_throttle_speed` after changing any of these. It wants a neutral signal at power-up, and
+  `throttle_curve` after changing any of these. Reverse works at once, with no brake first (Jon): keep it so, the code
+  relies on it to back away from cones. It wants a neutral signal at power-up, and
   calibrating to its throttle source: the radio's measured 1000 to 2000 us is what the STM32 sends.
   Below the cutoff it halves the power and stops 10 s later.
 - **Steering servo: a Reefs 777, powered straight from the battery (Jon).** The motor's BEC isn't used
@@ -644,6 +652,11 @@ needs real driving (Crawler isn't drivable yet).
   halve the diameter. Do both directions; use the larger if they differ by more than a few cm,
   else the average. Caster and tyre scrub may add a little. Also worth writing down: the outside
   front tyre's circle, the widest it sweeps.
+  **First circles (2026-12-26), about three each way at full lock by RC:** encoder distance over the IMU's turn gives
+  0.53 m left (0.27 m/s) and 0.60 m right (0.48 m/s), every half turn within about 0.015 m. That's the wheels' average
+  path; the rear axle's is probably a little less. Far more than the 0.31 guessed: it fits about 30 to 36 degrees of
+  lock, not 50. Still to do: the tape, whether the tyres reach their stops both ways, and why the sides differ (the
+  horn off centre?). Then `turn_radius`, the sim's `MAX_STEER` and the seeds again, before a mission.
 - **Roz's viewer** could be replaced by the shared one in `viewer/` (ask before touching Roz).
 
 ## Later: moving Roz to the shared controller

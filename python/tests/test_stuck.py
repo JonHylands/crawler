@@ -7,7 +7,7 @@ from autonomy.monitors import StuckMonitor
 from autonomy.engine import Intent
 from crawler import sim as simulation
 from crawler.config import CrawlerConfig
-from crawler.motion import AckermannModel
+from crawler.motion import AckermannModel, interpolate
 from test_missions import run
 
 # On the Wall run's way to its first waypoint, without the wall.
@@ -67,12 +67,18 @@ def test_replays_with_the_position_put_right(tmp_path):
     assert replay_mod.replay(header, ticks) == []
 
 
+def motor(throttle, starts_early=0.0, strength=1.0):
+    """The speed a throttle gives (m/s), from a motor a little different from the measured one."""
+    speed = interpolate(simulation.CrawlerPhysics.THROTTLE_CURVE, abs(throttle) + starts_early) * strength
+    return speed if throttle > 0 else -speed
+
+
 def test_slowing_to_a_crawl_never_throttles_backwards():
     config = CrawlerConfig()
     model, speed, lowest = AckermannModel(config), 0.9, 0.0
     for i in range(200):
         throttle, _ = model.command(Intent(0.9 if i < 40 else 0.03, 0.0, None, ''), 0.0, speed, 0.05)
-        pushing = max(0.0, abs(throttle) - 6.0) / 94.0 * 4.0 * (1 if throttle > 0 else -1)
+        pushing = motor(throttle, starts_early=1.5)
         speed += (pushing - speed) * 0.15
         lowest = min(lowest, throttle)
     assert lowest >= 0.0
@@ -80,15 +86,26 @@ def test_slowing_to_a_crawl_never_throttles_backwards():
 
 
 @pytest.mark.parametrize('encoder', [0.95, 1.0, 1.05])
-def test_speed_settles_and_does_not_hunt(encoder):
+@pytest.mark.parametrize('starts_early,strength', [(0.0, 1.0), (1.5, 1.0), (-1.5, 1.0), (0.0, 0.8), (0.0, 1.3)])
+def test_speed_settles_and_does_not_hunt(encoder, starts_early, strength):
     model, speed, read = AckermannModel(CrawlerConfig()), 0.0, 0.0
     for want in (0.9, 0.35, 0.12, 0.03, 0.9):
         seen = []
         for _ in range(140):
             throttle, _ = model.command(Intent(want, 0.0, None, ''), 0.0, read, 0.05)
-            pushing = 0.0 if abs(throttle) <= 6.0 else (throttle - 6.0) / 94.0 * 4.0
+            pushing = motor(throttle, starts_early, strength)
             speed += (pushing - speed) * 0.15
             read += (speed * encoder - read) * 0.5
             seen.append(speed)
         assert max(seen[-30:]) - min(seen[-30:]) < 0.05, want
         assert seen[-1] == pytest.approx(want / encoder, abs=0.03)
+
+
+def test_the_curve_gets_cruise_speed_at_once_and_within_the_limit():
+    config = CrawlerConfig()
+    model, speed = AckermannModel(config), 0.0
+    for _ in range(30):                                        # 1.5 s
+        throttle, _ = model.command(Intent(0.9, 0.0, None, ''), 0.0, speed, 0.05)
+        speed += (motor(throttle) - speed) * 0.15
+    assert speed == pytest.approx(0.9, abs=0.08)
+    assert motor(config.max_throttle) < 1.4                    # flat out, if the encoder fails

@@ -8,7 +8,7 @@ from crawler import control_table as ct
 from test_missions import run
 
 
-def drive(tmp_path=None, throttle=1600, steering=1550, seconds=12, script=None, **urc):
+def drive(tmp_path=None, throttle=1690, steering=1550, seconds=12, script=None, **urc):
     """The sticks held from 3 s. script(sim, controller): more to do each tick."""
     seen = []
 
@@ -38,7 +38,7 @@ def test_rc_drives_and_everything_is_logged(tmp_path):
     path, records = read_log(controller, tmp_path)
     header, last = records[0], [r for r in records if r['k'] == 'c'][-1]
     assert last['nav'] == 'By hand' and last['run'] and last['mode'] == 'RC'
-    assert last['thr'] == last['rc_thr'] == 20.0 and last['str'] == last['rc_str'] == 10.0
+    assert last['thr'] == last['rc_thr'] == 38.0 and last['str'] == last['rc_str'] == 10.0
     assert last['steer'] == pytest.approx(-0.1) and last['speed'] > 0.3 and last['odo'] > 1
     assert last['pos'] != [0, 0] and {'pitch', 'roll', 'rng'} <= set(last)
     keys = [lane['key'] for lane in header['lanes']]

@@ -8,7 +8,8 @@ on simulated devices, so the modes, the command watchdog and the URC mailbox are
     world       a course: cones, trees and posts, hedges (walls), rough patches and hidden snags
                 that stop it, hills, decoys the cone detector may mistake for cones, and GPS error
     physics     a bicycle model with Crawler's wheelbase and steering lock, a lagging ESC,
-                tyres that spin against obstacles and in rough ground
+                tyres that spin against obstacles and in rough ground, and slop between the
+                motor (which the encoder counts) and the tyres
     devices     encoder, BNO085 (in its own yaw frame), VL6180X bumper, three rear VL53L1X,
                 RC receiver (no transmitter), steering servo and ESC: the firmware's interfaces
     GPS         10 Hz fixes (config.gps_hz) with a slowly wandering bias, noise and the odd multipath jump
@@ -275,15 +276,18 @@ class CrawlerPhysics:
     DEADBAND = 6.0                  # percent
     GRIP = 40.0                     # degrees: a steeper climb spins the tyres (grass, say)
     TIPS_OVER = 35.0                # degrees sideways: over it goes (GUESS: tall for its width)
+    SLOP = 0.025                    # m the tyres can move without turning the motor (Jon, 2026-12-26)
+    ROLLING = 0.5                   # m/s^2: how fast it slows by itself, rolling free in the slop (GUESS)
 
     def __init__(self, course, start, rng):
         self.course = course
         self.rng = rng
         self.x, self.y, self.heading = float(start[0]), float(start[1]), float(start[2])
         self.speed = 0.0            # over the ground
-        self.wheel_speed = 0.0
+        self.wheel_speed = 0.0      # the motor's, as the tyres would go with the slack taken up
+        self.slack = self.SLOP / 2  # m the motor turns before it drives forward: 0 pushing, SLOP pulling back
         self.steer = 0.0
-        self.wheel_distance = 0.0
+        self.wheel_distance = 0.0   # the motor's: what the encoder counts
         self.pitch, self.roll = course.slope(self.x, self.y, self.heading)
         self.worst_pitch = self.worst_roll = 0.0
         self.tipped = False
@@ -317,13 +321,16 @@ class CrawlerPhysics:
         self.wheel_speed += (target - self.wheel_speed) * min(1.0, dt / self.ESC_LAG)
         self.spinning = False
         if abs(self.wheel_speed) < 1e-4:
-            self.wheel_speed = self.speed = 0.0
+            self.wheel_speed = 0.0
+        turned = self.wheel_speed * dt
+        self.wheel_distance += turned
+        impact, slack = self.speed, self.slack
+        dist = self.through_slop(turned, dt)
+        if dist == 0.0:
             return
-        impact, self.speed = self.speed, self.wheel_speed
         if self.pitch * self.speed > 0 and abs(self.pitch) > self.GRIP:
-            self.spin(self.speed * dt)
+            self.spin(turned, slack)
             return
-        dist = self.speed * dt
         across = dist * math.cos(math.radians(self.pitch))      # on the map
         heading_rate = math.degrees(self.speed / WHEELBASE * math.tan(math.radians(self.steer)))
         new_heading = wrap360(self.heading + heading_rate * dt)
@@ -331,7 +338,7 @@ class CrawlerPhysics:
         nx, ny = offset(self.x, self.y, mid, across)
         # Rough ground: going forward into it the wheels dig in; reversing gets out.
         if self.speed > 0 and self.course.in_rough(*offset(nx, ny, new_heading, BODY_CENTRE_AHEAD)):
-            self.spin(dist)
+            self.spin(turned, slack)
             return
         # Bodies: the circle round the front, and one round the rear for reversing. Anything it meets
         # stops the robot, and its tyres spin. Going forward, cones are met by the bumper and the front
@@ -341,7 +348,7 @@ class CrawlerPhysics:
         clearance, _ = self.course.clearance(*probe, cones=not forward)
         if clearance < BODY_RADIUS:
             self.bumps += 1
-            self.spin(dist)
+            self.spin(turned, slack)
             return
         climb = 0.0
         lifts = self.lifts
@@ -367,7 +374,7 @@ class CrawlerPhysics:
                         cone['touched'] = True
                         self.touch_events.append((self.t, cone['name'], 'touched by the ' + part))
                     if any(c is cone and lift > 0.0 for lift, c in lifts):
-                        self.spin(dist)
+                        self.spin(turned, slack)
                         return
                     cone['x'], cone['y'] = offset(cone['x'], cone['y'], mid, dist)
                     cone['pushed'] += dist
@@ -383,7 +390,25 @@ class CrawlerPhysics:
         if abs(self.roll) > self.TIPS_OVER:
             self.tipped = True
         # Wheel slip on loose ground: the encoder runs a little ahead of the ground.
-        self.wheel_distance += dist * (1.0 + 0.03 * self.rng.random() + climb)
+        self.wheel_distance += dist * (0.03 * self.rng.random() + climb)
+
+    def through_slop(self, turned, dt):
+        """How far the robot goes (m) while the motor turns this far. Inside the slop nothing holds the
+        tyres: the robot rolls on, slowing, or down the slope. At either end of it they go as the motor does."""
+        downhill = -9.81 * math.sin(math.radians(self.pitch - self.base_pitch))
+        free = self.speed + downhill * dt
+        drag = self.ROLLING * dt
+        free = math.copysign(max(0.0, abs(free) - drag), free)
+        slack = self.slack + free * dt - turned
+        if slack <= 0.0 or slack >= self.SLOP:
+            slack = 0.0 if slack <= 0.0 else self.SLOP
+            dist = turned + slack - self.slack
+            self.speed = self.wheel_speed
+        else:
+            dist = free * dt
+            self.speed = free
+        self.slack = slack
+        return dist
 
     def tyre_lifts(self, x, y, heading):
         """[(lift, cone)] for the left and right front tyres, with the rear axle at (x, y): how high a
@@ -447,12 +472,14 @@ class CrawlerPhysics:
                 return c, 'tyre'
         return None
 
-    def spin(self, dist):
-        """Blocked. The motor never stalls: the tyres spin, and the encoder counts it."""
+    def spin(self, turned, slack):
+        """Blocked. The motor never stalls: once it has taken up the slack (as it was before this step), the
+        tyres spin, and the encoder counts it."""
         self.speed = 0.0
-        self.spinning = True
-        self.spun += abs(dist)
-        self.wheel_distance += dist
+        self.slack = max(0.0, min(self.SLOP, slack - turned))
+        spun = abs(slack - turned - self.slack)
+        self.spinning = spun > 0.0
+        self.spun += spun
 
 
 # -- devices, as the firmware sees them -----------------------------------------------

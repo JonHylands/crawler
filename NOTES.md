@@ -530,6 +530,24 @@ needs real driving (Crawler isn't drivable yet).
   mm from the magnet, so 1 mm between them. The tray's big boss holds the tray to the chassis rails.
   Decided (Jon): no slots, so it can never move; the model is fixed and reprinted until the mount is exactly
   right. It's light and printed back face down, so it's strong. Crawler's printed parts are all ABS.
+  First print tried (2026-12-26): the board sits 1 to 2 mm off the magnet's centre, so it's being redone. With a 1 mm
+  spacer behind the board, a straight push of about 1 m counted at least 437 up and 463 down (net -26), where about
+  1300 one way is expected: it sees the magnet, but not the direction. Before the next print is called right, nearly
+  every count in a steady push must go one way.
+  Later the same day, after the electronics were switched back on, it did count one way: 1 m pushes by hand gave
+  +1199, then +1244, -1230, +1108, -1231 (forward, back, forward, back; Jon stopped on or close to the marks). So
+  forward counts up (`encoder_sign` +1), and the +1108 probably lost about 120 counts: still marginal.
+  Measure `counts_per_metre` again on the new mount.
+- **Slop in the drivetrain (Jon, 2026-12-26):** the tyres can move about 25 mm without turning the motor, about 30
+  counts the encoder never sees. Each change of direction loses up to that, so for `counts_per_metre` take up the
+  slack before the start mark and push one way.
+  The simulator has it now (`SLOP`, `ROLLING` in `python/crawler/sim.py`; how freely it rolls is a guess). It doesn't
+  hurt the touches: over 20 seeds of the park course, flat and on hills, every claimed touch was within 0.4 mm, as it
+  was without slop, with the rolling friction from a third to three times the guess on the flat, or 40 mm of slop.
+  By then the robot has crept forward long enough to take up the slack. Real cones are still to do.
+- **The sensors all dead (2026-12-26):**
+  the IMU, front sensor and encoder read nothing until a restart. Cause not found. Suspect a plug or the 3.3 V to
+  the sensors.
 - **Crawler is fast: about 4 m/s flat out** (worked out from 2300 KV, 3S and about 40:1; Jon says it
   outruns them). The code had 1.6, which would have sent it off at 2.3 m/s when asked for 0.9 (sim).
   Now 4.0, with the throttle held to 40%. In the sim it copes with a real top speed of 3.2 to 6 m/s.

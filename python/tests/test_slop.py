@@ -1,5 +1,6 @@
 """The simulated drivetrain's slop: the tyres move a little without turning the motor, which is
 what the encoder counts."""
+import math
 import random
 
 import pytest
@@ -64,3 +65,21 @@ def test_no_slop_no_difference():
     for throttle_us in (1625, 1500, 1375):
         drive(p, throttle_us, 2.0)
         assert p.y == pytest.approx(p.wheel_distance)
+
+
+def test_in_a_tight_turn_the_odometer_goes_by_the_rear_axle():
+    """The locked wheels scrub at full lock, and the motor turns about a quarter more than the robot goes."""
+    sim = simulation.SimCrawler('open', 1)
+    p, platform = sim.physics, sim.platform
+    sim.rc_throttle.pulse_us, sim.rc_steering.pulse_us = 1625, 2000
+    sim.advance(3.0)
+    platform.read()
+    before, motor, heading, away = platform.odometer, p.wheel_distance, p.heading, 0.0
+    for _ in range(400):
+        x, y = p.x, p.y
+        sim.advance(0.02)
+        platform.read()
+        away += math.hypot(p.x - x, p.y - y)
+    assert p.heading != heading and away > 1.0
+    assert (p.wheel_distance - motor) / away == pytest.approx(1.25, abs=0.05)
+    assert (platform.odometer - before) / away == pytest.approx(1.0, abs=0.04)

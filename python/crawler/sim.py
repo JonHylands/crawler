@@ -331,8 +331,11 @@ class CrawlerPhysics:
         if self.pitch * self.speed > 0 and abs(self.pitch) > self.GRIP:
             self.spin(turned, slack)
             return
-        across = dist * math.cos(math.radians(self.pitch))      # on the map
-        heading_rate = math.degrees(self.speed / WHEELBASE * math.tan(math.radians(self.steer)))
+        # The wheels are all locked together and scrub in a turn: the motor turns further than the robot
+        # goes, by about this much (measured on a hard floor, 2026-12-26).
+        turning = math.cos(math.radians(self.steer))
+        across = dist * turning * math.cos(math.radians(self.pitch))      # on the map
+        heading_rate = math.degrees(self.speed * turning / WHEELBASE * math.tan(math.radians(self.steer)))
         new_heading = wrap360(self.heading + heading_rate * dt)
         mid = self.heading + heading_difference(new_heading, self.heading) / 2
         nx, ny = offset(self.x, self.y, mid, across)

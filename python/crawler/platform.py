@@ -6,6 +6,7 @@ the STM32 link is real Bioloid packets either way.
 """
 
 import dataclasses
+import math
 import queue
 import time
 
@@ -23,7 +24,7 @@ from .stm32 import encoder_delta, restarted
 
 # The car from above, for the run viewer's map (mm): the pose's point is the rear axle.
 WHEELBASE_MM = 339                  # measured 2026-12-24 (Meus Racing links on the Capra; stock: 313)
-MAX_STEER_DEG = 50                  # the Capra knuckles' lock, about 50 degrees; the servo reaches it
+MAX_STEER_DEG = 37                  # at full steering, from the circles it drove (2026-12-26): 38 left, 36 right
 
 WEB_STATES = {'MISSION-STARTED': ct.URC_STATE_PAUSED, 'MISSION-ENDED': ct.URC_STATE_IDLE,
               'SHUTDOWN': ct.URC_STATE_IDLE}
@@ -151,7 +152,10 @@ class CrawlerPlatform(Platform):
         if self.last_encoder is not None:
             counts = encoder_delta(state.encoder, self.last_encoder) * self.c.encoder_sign
             metres = counts / self.c.counts_per_metre
-            self.odometer += metres
+            # All four wheels are locked together, so in a turn they scrub, and the motor turns more than the
+            # rear axle travels: 22 to 27% more at full lock on a hard floor (measured 2026-12-26). The cosine
+            # fits that within 4%; other ground may differ.
+            self.odometer += metres * math.cos(math.radians(self.steering(state) * MAX_STEER_DEG))
             dt_ms = (state.time_ms - self.last_time_ms) % (1 << 30) if self.last_time_ms is not None else 0
             if dt_ms > 0:
                 instant = metres / (dt_ms / 1000.0)

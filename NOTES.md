@@ -652,11 +652,15 @@ needs real driving (Crawler isn't drivable yet).
   halve the diameter. Do both directions; use the larger if they differ by more than a few cm,
   else the average. Caster and tyre scrub may add a little. Also worth writing down: the outside
   front tyre's circle, the widest it sweeps.
-  **First circles (2026-12-26), about three each way at full lock by RC:** encoder distance over the IMU's turn gives
-  0.53 m left (0.27 m/s) and 0.60 m right (0.48 m/s), every half turn within about 0.015 m. That's the wheels' average
-  path; the rear axle's is probably a little less. Far more than the 0.31 guessed: it fits about 30 to 36 degrees of
-  lock, not 50. Still to do: the tape, whether the tyres reach their stops both ways, and why the sides differ (the
-  horn off centre?). Then `turn_radius`, the sim's `MAX_STEER` and the seeds again, before a mission.
+  **Measured (2026-12-26), about three circles each way at full lock by RC, on a hard floor.** Jon's tape, middle of the
+  rear axle: 34" across turning left, 37" right, so 0.43 and 0.47 m. `turn_radius` is 0.47, and `MAX_STEER_DEG` 37 (it fits
+  38 degrees left, 36 right), not 50. Still to do: do the tyres reach their stops both ways, or does the servo stop
+  short, and is the horn off centre?
+  **The motor turns further than the robot goes in a turn:** every wheel is locked to every other (both differentials
+  and the transfer case, Jon), so they scrub. At full lock the encoder gave 0.53 and 0.60 m: 22 and 27% too far. The
+  odometer now takes that off (the cosine of the steering angle fits within 4%), and the sim does the same as the robot.
+  Other ground will scrub differently. Sim, park course flat and hilly, 100 runs over five motors: 600 of 600 cones, no
+  knocks or bumps, touches within 1.0 mm; without the correction, 599.
 - **Roz's viewer** could be replaced by the shared one in `viewer/` (ask before touching Roz).
 
 ## Later: moving Roz to the shared controller

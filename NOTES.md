@@ -23,7 +23,7 @@ the IMU; the front VL6180X.
   0.35 m/s and at 64% 1.0, but reverse at 76% was 2.9. The config expects about 1.6, 2.4 and 3. Either the ESC is gentle
   forwards, or the encoder misses counts that way: repeat with the new mount. (The battery was at 11.4 V, and the config
   assumes 11.1, so that isn't it.)
-  **It's the encoder.** At full throttle on the stand it counted 2100 a second forwards and 5000 in reverse, and the two
+  **It's the encoder** (the ESC's forward and reverse limits were both 100%). At full throttle on the stand it counted 2100 a second forwards and 5000 in reverse, and the two
   sounded the same to Jon. The motor's limit (2300 KV at 11.4 V, 12 counts a turn) is about 5200. So reverse is about
   right, 3.9 m/s with no load, and forwards it misses more than half at speed, though pushed slowly by hand it
   was within a few percent most times. No missions until that's fixed: the speed control goes by the encoder, so it
@@ -579,8 +579,10 @@ needs real driving (Crawler isn't drivable yet).
   - Fixed on the way: slowing down could throttle backwards across the ESC's deadband, and lurch.
 - **Motor/ESC settings (Firma manual; Jon has the programmer box).** Factory: RPM/Throttle Matching on
   (it holds its speed under load: leave it on), forward force 100%, reverse 50%, drag brake 80% at
-  rate 4, punch 5, cutoff medium, BEC 6 V. To try first: forward and reverse both 50% (the code
-  assumes they match), punch 1 or 2, drag brake as it is (it holds the robot at neutral). Measure
+  rate 4, punch 5, cutoff medium, BEC 6 V. Jon checked them with the box
+  (2026-12-26): forward and reverse are both 100%, and were before the full-throttle runs. They stay there: he likes
+  that for RC crawling, the code needs them to match, and it limits its own throttle (`max_throttle`, 40%). Drag brake
+  level 4 (the box shows levels, the manual percentages): it holds the robot at neutral. Punch 1 or 2 suggested. Measure
   `full_throttle_speed` after changing any of these. It wants a neutral signal at power-up, and
   calibrating to its throttle source: the radio's measured 1000 to 2000 us is what the STM32 sends.
   Below the cutoff it halves the power and stops 10 s later.

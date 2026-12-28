@@ -1,4 +1,4 @@
-"""What each run represents (the design is in ../../NOTES.md, "Run tracking").
+"""What each run represents (the design is in Jon's knowledge graph, "Crawler Run Tracking And Video").
 
 Three layers, each holding what it can best know:
 

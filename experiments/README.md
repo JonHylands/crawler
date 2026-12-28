@@ -28,4 +28,4 @@ A **baseline** is an experiment marked as one, with the figures (`autonomy.analy
 against. Later
 experiments name the baseline they compare with.
 
-The full design is in `../NOTES.md` ("Run tracking, video and the URC trigger").
+The full design is in Jon's knowledge graph ("Crawler Run Tracking And Video").

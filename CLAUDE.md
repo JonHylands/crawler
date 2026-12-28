@@ -22,12 +22,12 @@ the autonomy engine, the URC, the simulator and the run viewer. Generalise; don'
 - No audio (mp3, wav) in git.
 - Don't change the Roz repo without asking. Roz work carries on in its own repo as usual, but the
   new run-tracking, logging, video and URC-trigger features are Crawler only (generic where that
-  makes sense): Roz gets them when it moves to the shared controller (see `NOTES.md`).
+  makes sense): Roz gets them when it moves to the shared controller (see "Crawler Shared
+  Controller Plans" in the knowledge graph).
 - Don't print secrets: `../urc/code/secret.py` may hold WiFi credentials.
 - Test in the sim: `cd python && python3 -m pytest -q tests`. Check behaviour with several seeds
   (`python3 -m crawler --sim --mission "Park course" --seed N`). Watch a run live with `--live`.
 - Work is planned in Jon's knowledge graph (personal-knowledge), not in files here: start at the
   "Crawler Project" node. Status, tasks, decisions, benched ideas and lessons go there; don't start
-  new notes files in this repo.
-- `NOTES.md` is the older notes, with detail not yet moved to the graph. Read it before suggesting new
-  work, but don't add to it.
+  new notes files in this repo. Look there before suggesting new work.
+- Files that describe the code (the READMEs, `viewer/cycle-log-format.md`) stay here and change with it.

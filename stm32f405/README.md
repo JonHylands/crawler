@@ -55,7 +55,8 @@ needs it before `crawler.flash`:
     # reset; it comes back as a MicroPython serial port
 
 It writes only MicroPython's own flash sectors, so files already in `/flash` usually stay; a new
-board has none, so then run `python3 -m crawler.flash`. To rebuild it, see `NOTES.md`.
+board has none, so then run `python3 -m crawler.flash`. To rebuild it, see "Crawler Electronics
+And Sensors" in Jon's knowledge graph.
 
 Leave the SD card slot empty: it shares C10 and C11 with the ESP32 link (UART4). With USB and the
 battery both connected, switch SW_ELECTRONICS off, since the board's 5 V would join the two supplies.

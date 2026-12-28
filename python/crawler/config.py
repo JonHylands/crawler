@@ -119,7 +119,8 @@ class CrawlerConfig:
     # The STM32 (its UART1, J19 on Crawler's board), through a CP2102 USB adapter. The adapter is
     # clean at 921600 baud both ways and garbles 1 Mbaud, so that's the link's speed.
     bus_port: str = '/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0'
-    gps_port: str = '/dev/ttyUSB1'      # GUESS: the Adafruit Ultimate GPS
+    # The Adafruit Ultimate GPS, on a CH340N adapter. It has no serial number: only one CH340 on the robot
+    gps_port: str = '/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0'
     gps_baud: int = 57600               # it starts at 9600; gps.py sets this and the rate
     gps_hz: int = 10                    # the most it can do
 

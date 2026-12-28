@@ -26,6 +26,8 @@ the autonomy engine, the URC, the simulator and the run viewer. Generalise; don'
 - Don't print secrets: `../urc/code/secret.py` may hold WiFi credentials.
 - Test in the sim: `cd python && python3 -m pytest -q tests`. Check behaviour with several seeds
   (`python3 -m crawler --sim --mission "Park course" --seed N`). Watch a run live with `--live`.
-
-Benched ideas and open questions are in `NOTES.md`. Read it before suggesting new work, and keep it
-up to date when something is decided or benched.
+- Work is planned in Jon's knowledge graph (personal-knowledge), not in files here: start at the
+  "Crawler Project" node. Status, tasks, decisions, benched ideas and lessons go there; don't start
+  new notes files in this repo.
+- `NOTES.md` is the older notes, with detail not yet moved to the graph. Read it before suggesting new
+  work, but don't add to it.

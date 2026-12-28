@@ -18,9 +18,18 @@ that runs the real firmware, and a viewer for finding out afterwards why the rob
 
 ## Where it's at (December 2026)
 
-The robot is being rebuilt, with a new controller. The controller runs whole courses in the
-simulator, and most of the electronics have been tested on the bench. **It hasn't yet driven the real
-robot.** The photo is from July 2024, before the rebuild.
+The robot has been rebuilt, with a new controller. **On 26 December 2026 it drove on its own for the first
+time,** and touched its first real cone: it saw the cone from about 3.4 m away, drove up to it, touched it
+and backed off.
+
+That was indoors, on a smooth floor and without GPS. Still to come:
+
+- **Outdoors:** fitting the GPS, then real cones on grass.
+- **Whole courses, hills and getting unstuck:** these work in the simulator, but haven't been tried on the
+  robot.
+- **The three range sensors at the back:** not fitted yet.
+
+The photo is from July 2024, before the rebuild.
 
 ## The robot
 
@@ -152,8 +161,7 @@ The tests need `pytest`:
 | [`rpi4`](rpi4), [`squeak`](squeak) | Early camera tests, and a bundled Squeak Smalltalk, from 2024 |
 
 **Read next:** [the controller's README](python/README.md) for running it, setting up the robot and
-adding a new one; [the STM32's](stm32f405/README.md) for the firmware; [the viewer's](viewer/README.md);
-and [the notes](NOTES.md) for open questions and what's planned.
+adding a new one; [the STM32's](stm32f405/README.md) for the firmware; and [the viewer's](viewer/README.md).
 
 ## Licence
 

@@ -1,19 +1,20 @@
 # Start Crawler's controller at boot, waiting for the URC (the web URC on port 8080, the live run
 # viewer on 8765). It never starts a mission by itself.
-# Install on the Pi (the code in ~/crawler, DepthAI and pyserial in ~/crawler-venv):
-#   sudo cp ~/crawler/python/crawler.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now crawler
-# Then: sudo systemctl restart crawler (after copying new code), sudo systemctl stop crawler (before
-# running it by hand: both can't hold the STM32's port), journalctl -u crawler (what it printed; its own
-# log is in ~/crawler/python/logs).
+# A user service, so nothing here needs sudo; "linger" is what starts it at boot, with nobody logged in.
+# Install on the Pi, as jon (the code in ~/crawler, DepthAI and pyserial in ~/crawler-venv):
+#   mkdir -p ~/.config/systemd/user && cp ~/crawler/python/crawler.service ~/.config/systemd/user/
+#   loginctl enable-linger && systemctl --user daemon-reload && systemctl --user enable --now crawler
+# Then: systemctl --user restart crawler (after copying new code), systemctl --user stop crawler (before
+# running it by hand: both can't hold the STM32's port), journalctl --user -u crawler (what it printed; its
+# own log is in ~/crawler/python/logs).
 [Unit]
 Description=Crawler's controller
 # It stops if the STM32 doesn't answer (the electronics are off, say): keep trying, however long that takes.
 StartLimitIntervalSec=0
 
 [Service]
-User=jon
-WorkingDirectory=/home/jon/crawler/python
-ExecStart=/home/jon/crawler-venv/bin/python -m crawler
+WorkingDirectory=%h/crawler/python
+ExecStart=%h/crawler-venv/bin/python -m crawler
 Environment=PYTHONUNBUFFERED=1
 # Ctrl-C, not SIGTERM, so it ends the mission, stops the motors and closes its logs as it does when
 # interrupted. Only the main process gets it: it stops the camera's process itself, once the recording is finished.
@@ -25,4 +26,4 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target

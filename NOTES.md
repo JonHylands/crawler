@@ -593,9 +593,11 @@ needs real driving (Crawler isn't drivable yet).
   in aiming it would do that). (With `camera_record` off the detector manages only 1 or 2 frames a second: leave it on.)
 - **Films with an overlay (2026-12-26):** `python3 -m autonomy.overlay` (on the desk; needs ffmpeg and Pillow) draws the
   detections, the depth grid, what it steers by and live text on a filmed run. The detector's box is now logged with each
-  detection; today's films have none, so they show a line at the bearing instead. That line sits about 1.3 degrees right
-  of the cone's middle at 2.4 m: the bearing from stereo (`cone_detections`) seems not to allow for the lens's centre
-  being off the picture's (the box alone gave 1 degree further left). To check.
+  detection; today's films have none, so they show a line at the bearing instead. That line is right
+  of the cone, measured against its red through both films, for two reasons. Always, by 1.2 degrees: the bearing from
+  stereo (`cone_detections`) doesn't allow for the lens's centre being 1.1 degrees right of the picture's. And by 3.6 in
+  all when the cone is half out of the detector's 40 degrees: it takes the middle of the part it sees. Benched (Jon: it's
+  fine): use the calibration's centre; work from the edge it can see; draw the detector's view on the overlay.
 - **First real cone touched on its own (2026-12-26), "Touch cone":** the cone about 3.4 m ahead of the camera, basement,
   no GPS, first try (`goals.TouchAhead`: sees it well before it moves, one attempt, no searching). Seen from 3.4 m to
   0.46, 65 to 97% sure. The front sensor picked it up at 183 mm and read steadily down: 145, 102, 66, 47, 30, 18, 7 as it

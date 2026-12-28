@@ -28,6 +28,12 @@ From this folder:
     python3 -m crawler                                       # on the robot: missions from the URC
     python3 -m crawler --mission "Drive 5 m"                 # on the robot, no URC: starts at once
 
+On the Pi, Crawler starts at boot as the systemd service in `crawler.service` (how to install it is at
+its top). It waits for the URC and never starts a mission by itself. After copying new code,
+`sudo systemctl restart crawler`; to run it by hand, `sudo systemctl stop crawler` first (both can't
+hold the STM32's port). `journalctl -u crawler` has what it printed. If the camera wasn't there when it
+started, it runs without it: restart it.
+
 Logs go to `logs/`: a text log per day, and in `logs/runs/` a cycle log for each mission: a JSON
 line per tick, with everything the brain saw and decided (`autonomy/cyclelog.py`, in the shared
 format `../viewer/cycle-log-format.md`). Open them in the run timeline viewer,

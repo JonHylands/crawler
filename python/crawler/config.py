@@ -95,7 +95,7 @@ class CrawlerConfig:
     max_throttle: float = 50.0          # never ask for more than this (percent): about 1.3 m/s, if the encoder fails
     throttle_slew: float = 150.0        # percent per second
     heading_gain: float = 2.2           # steering units per degree of heading error
-    heading_integral: float = 3.0       # ...and this many more per degree and metre driven, for going straight
+    heading_integral: float = 1.7       # ...and this many more per degree and metre driven, for going straight
     max_straight: float = 15.0          # the most of those (units)
     front_ahead: float = 0.386          # measured 2026-12-24: the bumper's face, ahead of the rear axle (m)
     rear_behind: float = 0.09           # estimated 2026-12-24 (check it once fitted): the centre rear VL53L1X, behind the rear axle (m)

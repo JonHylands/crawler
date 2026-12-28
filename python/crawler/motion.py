@@ -29,7 +29,7 @@ class AckermannModel:
         self.expected = 0.0     # m/s: what the speed should have got to by now
         self.throttle = 0.0
         self.steering = 0.0
-        self.straight = 0.0     # steering units found to be needed to go straight, besides the trim
+        self.straight = 0.0     # steering units found to be needed to go straight, besides the trim (+ right)
         self.stretch = None     # (heading at its start, m driven since)
 
     SLOWING = 0.1           # m/s: the most overspeed the integral takes notice of
@@ -40,8 +40,7 @@ class AckermannModel:
         self.expected = 0.0
         self.throttle = 0.0
         self.steering = 0.0
-        self.straight = 0.0
-        self.stretch = None
+        self.stretch = None         # `straight` is kept, for the next mission: a drive to a cone is too short to learn it
 
     def steering_for(self, intent, heading):
         c = self.c

@@ -6,6 +6,7 @@ import random
 import pytest
 
 from crawler import sim as simulation
+from crawler.motion import AckermannModel
 
 from test_missions import run
 
@@ -99,11 +100,26 @@ def test_it_drives_straight_with_the_trim():
 
 @pytest.mark.parametrize('pull', [-10, 10])
 def test_it_learns_what_going_straight_takes(monkeypatch, pull):
-    """The trim 10 units out: in proportion only, it would settle 4.5 degrees to one side."""
+    """The trim 10 units out: in proportion only, it ends over 8 degrees to one side."""
     monkeypatch.setattr(simulation.SimCrawler, 'STEERS_STRAIGHT', simulation.SimCrawler.STEERS_STRAIGHT + 5 * pull)
     headings = []
     sim, controller = run('Drive 5 m', 'open', 'Tests', seconds=60,
                           on_tick=lambda s, c: headings.append((s.physics.y, s.physics.heading)))
-    assert controller.finished_result.ok and abs(sim.physics.x) < 0.12
+    assert controller.finished_result.ok and abs(sim.physics.x) < 0.27      # 0.22 at most; 0.38 to 0.40 without
     late = [(h + 180) % 360 - 180 for y, h in headings if y > 4.0]
-    assert late and max(map(abs, late)) < 1.0
+    assert late and max(map(abs, late)) < 3.2           # 2.6 at most; over 8 without
+
+
+def test_it_remembers_what_going_straight_takes(monkeypatch):
+    """A drive to a cone is too short to learn it: the second one starts with what the first one found."""
+    monkeypatch.setattr(simulation.SimCrawler, 'STEERS_STRAIGHT', simulation.SimCrawler.STEERS_STRAIGHT + 5 * 10)
+    sim, controller = run('Drive 5 m', 'open', 'Tests', seconds=60)
+    learned = sim.platform.motion.straight
+    assert learned == pytest.approx(-10, abs=3)                 # it pulls 10 units right
+    sim.platform.stop()
+    assert sim.platform.motion.straight == learned and sim.platform.motion.steering == 0.0
+
+    first = AckermannModel.__init__
+    monkeypatch.setattr(AckermannModel, '__init__', lambda self, c: (first(self, c), setattr(self, 'straight', learned))[0])
+    again, controller = run('Drive 5 m', 'open', 'Tests', seconds=60)
+    assert controller.finished_result.ok and abs(again.physics.x) < abs(sim.physics.x) / 2

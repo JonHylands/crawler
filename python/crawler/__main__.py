@@ -124,7 +124,8 @@ def run_robot(args, catalog):
                                        step=CONFIG.obstacle_step, max_slope=CONFIG.obstacle_slope,
                                        y_down=CONFIG.camera_y_down, view=CONFIG.camera_view,
                                        cone_height=CONFIG.cone_height, cones=not args.no_cones,
-                                       record=CONFIG.camera_record, stereo_yaw=CONFIG.camera_stereo_yaw)
+                                       record=CONFIG.camera_record, stereo_yaw=CONFIG.camera_stereo_yaw,
+                                       usb2=CONFIG.camera_usb2)
         except Exception as ex:
             log('No OAK-D: {}'.format(ex), 'Crawler')
     from autonomy.recording import recover

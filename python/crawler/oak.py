@@ -211,7 +211,8 @@ def _run_camera(dai, conn, settings, pipeline, recorder, said):
     model, record, parent = settings.get('model'), settings.get('record'), os.getppid()
     stereo_yaw = settings.get('stereo_yaw', 0.0)
     depth_header = {'width': DEPTH_WIDTH, 'height': DEPTH_HEIGHT, 'stereo_yaw': stereo_yaw}
-    with dai.Device() as device:
+    speed = dai.UsbSpeed.HIGH if settings.get('usb2') else dai.UsbSpeed.SUPER
+    with dai.Device(dai.OpenVINO.VERSION_UNIVERSAL, speed) as device:
         if stereo_yaw:
             correct_stereo(dai, device, pipeline, stereo_yaw)
         device.startPipeline(pipeline)
@@ -302,20 +303,21 @@ class OAKPerception(Perception):
     camera_height, tilt: the lens above the ground (m) and its pitch on the robot (degrees, + up).
     y_down: how this DepthAI reports y (v2: up, so False). view: 'crop' or 'full' (see above).
     stereo_yaw: a correction to the camera's own calibration, degrees (correct_stereo).
+    usb2: run it at USB 2 speed (CrawlerConfig.camera_usb2 says why).
     cones: False runs the depth grid only. cone_height: m (RoboMagellan's are 18 inches)."""
 
     STALE_S = 0.5
 
     def __init__(self, camera_height=0.30, tilt=-8.0, step=0.10, max_slope=30.0, y_down=False, view='crop', cones=True,
                  model_dir=MODEL_DIR, cone_height=0.46, min_confidence=None, fps=20, ready_timeout=20.0,
-                 record=False, stereo_yaw=0.0):
+                 record=False, stereo_yaw=0.0, usb2=False):
         self.camera_height = camera_height
         self.step, self.max_slope = step, max_slope      # perception.depth_sectors
         self.tilt = tilt
         self.y_down = y_down
         self.cone_height = cone_height
         self.frame_x = (420 / 1920, 1080 / 1920) if view == 'crop' else (0.0, 1.0)     # the detector's part of the picture
-        settings = {'view': view, 'fps': fps, 'record': record, 'stereo_yaw': stereo_yaw}
+        settings = {'view': view, 'fps': fps, 'record': record, 'stereo_yaw': stereo_yaw, 'usb2': usb2}
         self.record = record
         self.model = None
         if cones:
@@ -453,7 +455,7 @@ def main(argv=None):
         fetch_model()
         return
     oak = OAKPerception(camera_height=args.height, tilt=args.tilt, y_down=args.y_down, view=args.view,
-                        cones=not args.no_cones, stereo_yaw=args.stereo_yaw)
+                        cones=not args.no_cones, stereo_yaw=args.stereo_yaw, usb2=CONFIG.camera_usb2)
     print('intrinsics', oak.intrinsics, 'detector fov', oak.detect_fov)
     try:
         while True:

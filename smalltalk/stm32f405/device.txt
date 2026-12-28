@@ -1,0 +1,8 @@
+# The STM32F405 of Crawler
+name  = Crawler
+board = WeActF405
+path  = ../../../robot-common/smalltalk
+uses  = bioloid/BioloidDevice.st bioloid/BioloidPacket.st bno085/BNO085.st range/RangeSensor.st range/VL53L1X.st range/VL6180X.st
+
+button =    # C13 is the shutdown pin of a range sensor here. If that is high, it
+            # looks like the button, which starts the board without the program.

@@ -3,6 +3,7 @@
 # compare.py FIRST-SEED SEEDS STEPS. Not compared, since this one does it better on purpose: a
 # packet right after junk, the rest of a broken packet, a command that has expired and then
 # gets a longer timeout, and "paused" with null or 0, which only Python takes for false.
+# Only this one says which range sensors have failed, at address 68, so the test fills that in for Python.
 import sys,random,json,time
 import smallboard as sb
 from crawler.firmware import Firmware,SimClock
@@ -54,7 +55,7 @@ def run(seed,steps):
         for i,q in enumerate(R):
             if r.random()<.2: st["a"][i]=r.choice([0,20,199,200,249]); q.distance=r.randrange(0,4000); q.working=True
             if r.random()<.02: st["a"][i]=None; q.distance=None; q.working=False
-        py.control_cycle(); sm.control_cycle(); seen.add(("mode",py.mode)); 
+        py.control_cycle(); dev.table[68]=sum(1<<i for i,q in enumerate(R) if not q.working); sm.control_cycle(); seen.add(("mode",py.mode)); 
         assert (ss.v,ms.v)==(ss2.v,ms2.v),(seed,step,"servos",ss.v,ms.v,ss2.v,ms2.v); n+=1
         feed(1,build_packet(140,2,bytes([0,80]))); feed(1,build_packet(140,2,bytes([26,42])))
     seen.add(("dropped",urc.lines_dropped>0)); sm.vm.close(); return n,seen

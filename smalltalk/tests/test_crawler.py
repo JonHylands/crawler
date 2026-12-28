@@ -72,7 +72,13 @@ tests = [
     (cycle(70), "(1500 1550)"),
     # Three sensors at the back
     (packet(2, 58, 1), "#[95]"),
+    (packet(2, 68, 1), "#[0]"),
     (cycle(90, age="nil") + ". " + packet(2, 58, 1), "#[91]"),
+    (packet(2, 68, 1), "#[8]"),  # it is the one on the right
+    (cycle(110) + ". " + packet(2, 68, 1), "#[0]"),
+    # Sensors that fail at the start
+    ("(Parts copyFrom: 7 to: 10) doWithIndex: [:each :i | each startBlock: (i = 3 ifTrue: [[DeviceError signal: 'no answer']])]. Robot startRanges. (Parts copyFrom: 7 to: 10) collect: [:each | each isStarted]",
+     "Crawler: back center range sensor: no answer\n(true true false true)"),
 ]
 
 if __name__ == "__main__":

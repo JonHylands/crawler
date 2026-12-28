@@ -163,6 +163,23 @@ frontRangeAge: milliseconds
 
     self ageAt: 63 put: milliseconds.! !
 
+!CrawlerDevice methodsFor: 'failed ranges'!
+hasFrontRangeFailed: aBoolean
+
+    self bit: 1 at: 68 put: aBoolean.!
+
+hasBackLeftRangeFailed: aBoolean
+
+    self bit: 2 at: 68 put: aBoolean.!
+
+hasBackCenterRangeFailed: aBoolean
+
+    self bit: 4 at: 68 put: aBoolean.!
+
+hasBackRightRangeFailed: aBoolean
+
+    self bit: 8 at: 68 put: aBoolean.! !
+
 !CrawlerDevice methodsFor: 'driving'!
 mode: aSymbol
     "Set who drives: #autonomous is the bus master, #stopped is nobody, and #remoteControl is
@@ -288,8 +305,12 @@ ageAt: address put: milliseconds
     self at: address put: (milliseconds isNil ifTrue: [255] ifFalse: [milliseconds min: 255]).!
 
 flag: bit put: aBoolean
-    "Set or clear one bit of the flags, and leave the others alone."
+
+    self bit: bit at: 58 put: aBoolean.!
+
+bit: bit at: address put: aBoolean
+    "Set or clear one bit of a byte, and leave the others alone."
 
     | others |
-    others := (self at: 58) bitAnd: 255 - bit.
-    self at: 58 put: (aBoolean ifTrue: [others + bit] ifFalse: [others]).! !
+    others := (self at: address) bitAnd: 255 - bit.
+    self at: address put: (aBoolean ifTrue: [others + bit] ifFalse: [others]).! !

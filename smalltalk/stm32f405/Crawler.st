@@ -30,12 +30,11 @@ What it knows at the moment:
                       master that the table is new.
     errorCount        How many rounds of the control loop have failed.
 
-What runs, all of it only between start and stop:
-    timers            An Array with two Timers: one for the control loop, one to read the ranges.
-    rangeStarter      The Process that starts range sensors which do not work, or nil."!
+    timers            An Array with two Timers, one for the control loop and one to read the ranges.
+                      It is empty while the robot is stopped."!
 
 Object subclass: #Crawler
-    instanceVariableNames: 'device urc imu ranges encoder steeringInput throttleInput steeringServo throttleServo mode steeringSignal throttleSignal isUrcAlive commandTime sequence errorCount timers rangeStarter'!
+    instanceVariableNames: 'device urc imu ranges encoder steeringInput throttleInput steeringServo throttleServo mode steeringSignal throttleSignal isUrcAlive commandTime sequence errorCount timers'!
 
 !Crawler methodsFor: 'initialization'!
 initialize
@@ -105,17 +104,12 @@ neutralPulse
 rangePriority
     "Reading the range sensors comes after the servos and the bus, which have 60."
 
-    ^55.!
-
-starterPriority
-    "Starting a sensor may take long, so everything else comes first, even the prompt."
-
-    ^45.! !
+    ^55.! !
 
 !Crawler methodsFor: 'running'!
 start
-    "Start everything. The servos and the bus never wait for the sensors, whatever happens to
-    those, because the sensors have a lower priority."
+    "Start everything. The range sensors come last, because each may take up to a second. The servos
+    and the bus run already by then, and never wait for them."
 
     self stop.
     device start.
@@ -125,11 +119,7 @@ start
         Timer every: self cycleTime do: [self cycle].
         (Timer every: self cycleTime do: [self updateRanges]) priority: self rangePriority}.
 
-    rangeStarter := [[self startRanges. Smalltalk wait: 10 seconds] repeat] newProcess.
-    rangeStarter
-        name: 'range start';
-        priority: self starterPriority;
-        resume.!
+    self startRanges.!
 
 stop
     "Stop everything, and leave the servos neutral."
@@ -137,20 +127,19 @@ stop
     timers do: [:each | each stop].
     timers := #().
 
-    rangeStarter isNil ifFalse: [rangeStarter terminate].
-    rangeStarter := nil.
-
     urc stop.
     device stop.
     self neutral.!
 
 startRanges
-    "Start the range sensors that do not work, one after the other. Those that still do not are
-    tried again the next time."
+    "Start the range sensors, one after the other, because they all begin with the same address. One
+    that fails is left out; the bus master hears of that from reportFailedRanges."
 
-    ranges do: [:each |
-        each isWorking ifFalse: [
-            [each start] on: DeviceError do: [:e | nil]]].!
+    ranges doWithIndex: [:each :i |
+        [each start] on: DeviceError do: [:e |
+            Transcript
+                show: 'Crawler: ' , (self rangeNames at: i) , ' range sensor: ' , e description;
+                cr]].!
 
 updateRanges
 
@@ -179,6 +168,7 @@ control
     self
         reportMotion;
         reportRanges;
+        reportFailedRanges;
         reportFlags;
         reportState.!
 
@@ -310,6 +300,17 @@ reportRanges
         backRightRange: self backRightRange distance;
         frontRangeAge: self frontRange age.!
 
+reportFailedRanges
+    "Tell the bus master which range sensors do not work, whether they failed at the start or
+    stopped later. A distance does not tell: a sensor that works and sees nothing has none
+    either."
+
+    device
+        hasFrontRangeFailed: self frontRange isWorking not;
+        hasBackLeftRangeFailed: self backLeftRange isWorking not;
+        hasBackCenterRangeFailed: self backCenterRange isWorking not;
+        hasBackRightRangeFailed: self backRightRange isWorking not.!
+
 reportFlags
     "Tell the bus master what works at the moment."
 
@@ -356,6 +357,11 @@ urc
 ranges
 
     ^ranges.!
+
+rangeNames
+    "Answer what to call the range sensors, in the order of ranges."
+
+    ^#('front' 'back left' 'back center' 'back right').!
 
 frontRange
 

@@ -845,7 +845,7 @@ class FirmwareSerial:
 class SimCrawler:
     """The simulated robot: physics, firmware and Pi, stepped on one sim clock."""
 
-    STEERS_STRAIGHT = 1515          # us: as on the robot, whose tyres point a little right at 1500 (config: steering_trim)
+    STEERS_STRAIGHT = 1530          # us: as on the robot, whose tyres point a little right at 1500 (config: steering_trim)
     PHYSICS_DT = 0.01
     BOARD_DT = 0.02
 

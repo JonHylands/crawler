@@ -20,6 +20,7 @@ Layers, highest first (a robot may leave any out):
 """
 
 import math
+from dataclasses import replace
 
 from .engine import Intent
 from .geometry import clamp, wrap180, wrap360
@@ -221,7 +222,10 @@ class FarAvoid(Layer):
 
     A point is remembered until the robot has driven past it (behind the rear bumper, or out of
     reach), not for a fixed time: a slow turn round the end of a wall takes as long as it takes.
-    Where the camera now sees something farther off, what it remembered nearer there is dropped."""
+    Where the camera now sees something farther off, what it remembered nearer there is dropped.
+
+    One reading isn't enough: stereo sees things that aren't there for a frame (Crawler, 2026-12-28). It has to be
+    there in the reading before too, in that sector or the next one."""
     name = 'far avoid'
     MAX_AGE_S = 60.0              # a backstop: the local frame is good for this long, standing still
     BEHIND = 0.5                  # m behind the rear bumper: passed
@@ -232,10 +236,22 @@ class FarAvoid(Layer):
     SIDE_CLEARANCE = 0.6          # m beyond half the robot's width
     PATH_MARGIN = 0.25            # m beyond half the robot's width: closer to its path than this is in the way
 
+    SAME = 0.5                    # m: a range within this of the one before is the same thing
+
     def __init__(self, path_half_width=22.0, turn=35.0):
         self.path_half_width = path_half_width
         self.turn = turn
         self.memory = {}          # cell: [x, y, t] in the local frame
+        self.before = None        # the last reading: [(bearing, range)]
+
+    def confirmed(self, seen):
+        """The sectors, without the ranges that weren't there in the reading before."""
+        before, self.before = self.before, [(s.bearing, s.range) for s in seen if s.range is not None]
+        if before is None:
+            return seen           # the first reading: nothing to go by
+        return [s if s.range is None or any(abs(wrap180(s.bearing - b)) <= 1.5 * s.fov and abs(s.range - r) <= self.SAME
+                                            for b, r in before)
+                else replace(s, range=None) for s in seen]
 
     def remember(self, ctx, sectors, seen):
         local = ctx.snapshot.local
@@ -310,7 +326,7 @@ class FarAvoid(Layer):
         return False
 
     def propose(self, ctx, below, exclusions):
-        seen = ctx.snapshot.ranges('depth')
+        seen = self.confirmed(ctx.snapshot.ranges('depth'))
         sectors = _visible(seen, exclusions)
         self.remember(ctx, sectors, seen)
         if below.speed <= 0:

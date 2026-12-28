@@ -82,8 +82,9 @@ class CrawlerConfig:
     imu_pitch_level: float = 0.0
     imu_roll_level: float = 0.0
     steering_sign: int = -1             # measured 2026-12-26: +100 (2000 us) turns the front tyres left
-    # -100..100 units added to every steering command. At 1500 us it veered 1.3 degrees right (2026-12-26): + is left.
-    steering_trim: float = 3.0
+    # -100..100 units added to every steering command: + is left. By RC on a smooth floor 3 was straight (2026-12-26),
+    # but driving itself on concrete it needed 6 ("Drive 5 m", 2026-12-28); at 3 it settled a few degrees to the right.
+    steering_trim: float = 6.0
     max_steering: float = 100.0         # the most steering the servo should be asked for
     # Motor: Spektrum Firma 2-in-1, 2300 KV, on 3S (11.1 V), geared about 40:1: about 4 m/s flat out.
     # (throttle percent, m/s), the first where the motor starts. Measured on the stand 2026-12-26, no load, squeezing the
@@ -94,6 +95,8 @@ class CrawlerConfig:
     max_throttle: float = 50.0          # never ask for more than this (percent): about 1.3 m/s, if the encoder fails
     throttle_slew: float = 150.0        # percent per second
     heading_gain: float = 2.2           # steering units per degree of heading error
+    heading_integral: float = 3.0       # ...and this many more per degree and metre driven, for going straight
+    max_straight: float = 15.0          # the most of those (units)
     front_ahead: float = 0.386          # measured 2026-12-24: the bumper's face, ahead of the rear axle (m)
     rear_behind: float = 0.09           # estimated 2026-12-24 (check it once fitted): the centre rear VL53L1X, behind the rear axle (m)
     rear_offsets: tuple = (0.029, 0.0, 0.029)   # CAD: each one this far ahead of the centre one (m); the

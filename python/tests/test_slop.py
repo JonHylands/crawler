@@ -7,6 +7,8 @@ import pytest
 
 from crawler import sim as simulation
 
+from test_missions import run
+
 SLOP = simulation.CrawlerPhysics.SLOP
 
 
@@ -93,3 +95,15 @@ def test_it_drives_straight_with_the_trim():
     heading = sim.physics.heading
     sim.advance(8.0)
     assert sim.physics.wheel_distance > 1.0 and sim.physics.heading == pytest.approx(heading, abs=0.1)
+
+
+@pytest.mark.parametrize('pull', [-10, 10])
+def test_it_learns_what_going_straight_takes(monkeypatch, pull):
+    """The trim 10 units out: in proportion only, it would settle 4.5 degrees to one side."""
+    monkeypatch.setattr(simulation.SimCrawler, 'STEERS_STRAIGHT', simulation.SimCrawler.STEERS_STRAIGHT + 5 * pull)
+    headings = []
+    sim, controller = run('Drive 5 m', 'open', 'Tests', seconds=60,
+                          on_tick=lambda s, c: headings.append((s.physics.y, s.physics.heading)))
+    assert controller.finished_result.ok and abs(sim.physics.x) < 0.12
+    late = [(h + 180) % 360 - 180 for y, h in headings if y > 4.0]
+    assert late and max(map(abs, late)) < 1.0

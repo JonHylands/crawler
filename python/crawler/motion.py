@@ -1,7 +1,8 @@
 """Crawler's motion model: an Intent (heading and speed) to steering and throttle.
 
-Ackermann steering: steer toward the wanted heading in proportion to the error. Reversing,
-the wheels turn the other way to swing the nose toward it. Speed: feed-forward from the
+Ackermann steering: steer toward the wanted heading in proportion to the error, plus an integral on it for
+what it takes to go straight (the trim being off, a side slope), or it would settle a few degrees to one side.
+Reversing, the wheels turn the other way to swing the nose toward it. Speed: feed-forward from the
 measured throttle curve (which skips over the ESC's deadband), an integral on the encoder speed's
 error (the ESC holds its speed on hills, so that's small), and a slew limit so the drivetrain isn't shocked.
 """
@@ -28,6 +29,8 @@ class AckermannModel:
         self.expected = 0.0     # m/s: what the speed should have got to by now
         self.throttle = 0.0
         self.steering = 0.0
+        self.straight = 0.0     # steering units found to be needed to go straight, besides the trim
+        self.stretch = None     # (heading at its start, m driven since)
 
     SLOWING = 0.1           # m/s: the most overspeed the integral takes notice of
     LAG = 0.4               # s: how far the speed trails what's asked for, from the ESC and the slew limit (GUESS)
@@ -37,6 +40,8 @@ class AckermannModel:
         self.expected = 0.0
         self.throttle = 0.0
         self.steering = 0.0
+        self.straight = 0.0
+        self.stretch = None
 
     def steering_for(self, intent, heading):
         c = self.c
@@ -50,6 +55,30 @@ class AckermannModel:
         else:
             units = 0.0
         return clamp(units, -c.max_steering, c.max_steering)
+
+    NEARLY = 8.0            # degrees: only this close to the heading does the error say what going straight takes
+    STRETCH = 0.1           # m driven between looks at whether it's still turning
+    SETTLED = 0.5           # degrees in a stretch: turning less than this, it isn't on its way to the heading any more
+
+    def learn_straight(self, intent, heading, measured_speed, dt):
+        """Integrate the heading error, by the metre driven: turning goes by distance, not time.
+        Not while it's still turning: it wound up in the turns, and missed cones on the sim's hilly course."""
+        c = self.c
+        if intent.heading is None or intent.steer is not None or intent.speed <= 0 or measured_speed <= 0.02:
+            self.stretch = None
+            return
+        if self.stretch is None:
+            self.stretch = (heading, 0.0)
+            return
+        start, driven = self.stretch
+        driven += measured_speed * min(dt, 0.2)
+        self.stretch = (start, driven)
+        if driven < self.STRETCH:
+            return
+        self.stretch = (heading, 0.0)
+        error = heading_difference(intent.heading, heading)
+        if abs(heading_difference(heading, start)) <= self.SETTLED and abs(error) <= self.NEARLY:
+            self.straight = clamp(self.straight + c.heading_integral * error * driven, -c.max_straight, c.max_straight)
 
     def throttle_for(self, intent, measured_speed, dt):
         c = self.c
@@ -85,8 +114,10 @@ class AckermannModel:
     def command(self, intent, heading, measured_speed, dt):
         """(throttle, steering), -100..100 each, in the robot's own signs."""
         steering = self.steering_for(intent, heading)
-        self.steering = steering
+        self.steering = steering                       # without `straight`, which is there to turn nothing
+        self.learn_straight(intent, heading, measured_speed, dt)
         throttle = self.throttle_for(intent, measured_speed, dt)
+        steering = clamp(steering + self.straight, -self.c.max_steering, self.c.max_steering)
         return throttle, self.c.steering_sign * steering + self.c.steering_trim
 
     def steer_fraction(self):

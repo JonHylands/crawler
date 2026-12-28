@@ -273,6 +273,24 @@ def test_far_avoid_does_not_dodge_into_what_is_beside_it():
     assert 'going left' in layer.propose(ctx, Intent(0.9, 0.0, None, 'ahead'), []).reason
 
 
+def test_far_avoid_wants_to_see_it_twice():
+    from autonomy.engine import Intent
+    from autonomy.subsumption import FarAvoid
+    from autonomy.world import RangeReading
+
+    def see(layer, *ranges):
+        depth = [RangeReading('d{}'.format(i), b, r, 4.0, 4.8, 'depth') for i, (b, r) in enumerate(ranges)]
+        return layer.propose(_far_avoid_ctx(depth=depth), Intent(0.9, 0.0, None, 'ahead'), [])
+
+    layer = FarAvoid()
+    assert see(layer, (9.6, None), (14.4, None)) is None
+    assert see(layer, (9.6, None), (14.4, 1.35)) is None        # there for one frame (Crawler, 2026-12-28)
+    assert layer.memory == {}                                   # nor is it remembered
+    assert see(layer, (9.6, None), (14.4, None)) is None
+    assert see(layer, (9.6, 1.35), (14.4, None)) is None
+    assert see(layer, (9.6, None), (14.4, 1.30)) is not None    # there again, one sector over
+
+
 def test_far_avoid_forgets_what_it_now_sees_past():
     from autonomy.subsumption import FarAvoid
     from autonomy.world import RangeReading

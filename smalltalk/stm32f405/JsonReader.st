@@ -3,95 +3,137 @@ but escapes in strings stay as they are, and numbers, arrays and other objects a
 checked. What is not JSON is an Error."!
 
 Object subclass: #JsonReader
-    instanceVariableNames: 'text at'!
+    instanceVariableNames: 'text position'!
 
 !JsonReader class methodsFor: 'reading'!
 membersOf: aString
-    "Names and values by turns"
-    ^self new setText: aString; readAll! !
+    "Answer the members of the object in aString: names and values by turns. A value that is only
+    checked is #number, #array or #object."
+
+    ^(self new initialize: aString; yourself) readAll.! !
 
 !JsonReader methodsFor: 'initialization'!
-setText: aString
+initialize: aString
+
     text := aString.
-    at := 1! !
+    position := 1.! !
 
 !JsonReader methodsFor: 'reading'!
 readAll
+    "Answer the members of the object, which has to be all there is."
+
     | members |
     members := self readObject.
     self skipSpace.
-    at > text size ifFalse: [^self fail].
-    ^members!
+    self isAtEnd ifFalse: [^self fail].
+    ^members.!
 
 readObject
+    "Answer the names and values of an object by turns."
+
     | members |
     members := #().
     self expect: ${.
     (self skipIf: $}) ifTrue: [^members].
-    [| name |
-     self skipSpace.
-     name := self readString.
-     self expect: $:.
-     members := members , {name. self readValue}.
-     self skipIf: $,] whileTrue.
+
+    [members := members , self readMember.
+    self skipIf: $,] whileTrue.
     self expect: $}.
-    ^members!
+    ^members.!
+
+readMember
+    "Answer a name and its value."
+
+    | name |
+    self skipSpace.
+    name := self readString.
+    self expect: $:.
+    ^{name. self readValue}.!
 
 readArray
+    "Check an array, and answer only that it is one."
+
     self expect: $[.
     (self skipIf: $]) ifTrue: [^#array].
-    [self readValue. self skipIf: $,] whileTrue.
+
+    [self readValue.
+    self skipIf: $,] whileTrue.
     self expect: $].
-    ^#array!
+    ^#array.!
 
 readValue
-    | c |
+    "Its first character says what kind of value it is."
+
+    | first |
     self skipSpace.
-    c := self peek.
-    c = $" ifTrue: [^self readString].
-    c = ${ ifTrue: [self readObject. ^#object].
-    c = $[ ifTrue: [^self readArray].
-    c = $t ifTrue: [^self word: 'true' means: true].
-    c = $f ifTrue: [^self word: 'false' means: false].
-    c = $n ifTrue: [^self word: 'null' means: nil].
-    ^self readNumber!
+    first := self peek.
+    first = $" ifTrue: [^self readString].
+    first = ${ ifTrue: [
+        self readObject.
+        ^#object].
+    first = $[ ifTrue: [^self readArray].
+    first = $t ifTrue: [^self word: 'true' means: true].
+    first = $f ifTrue: [^self word: 'false' means: false].
+    first = $n ifTrue: [^self word: 'null' means: nil].
+    ^self readNumber.!
 
 readString
+    "Answer what is between the quotes. The character after a backslash cannot end it."
+
     | start |
     self expect: $".
-    start := at.
-    [self peek = $"] whileFalse: [at := at + (self peek = $\ ifTrue: [2] ifFalse: [1])].
-    at := at + 1.
-    ^text copyFrom: start to: at - 2!
+    start := position.
+    [self peek = $"] whileFalse: [
+        position := position + (self peek = $\ ifTrue: [2] ifFalse: [1])].
+    position := position + 1.
+    ^text copyFrom: start to: position - 2.!
 
 readNumber
+    "Skip the characters that numbers have, and answer only that it is one."
+
     | start |
-    start := at.
-    [at <= text size and: [('+-.eE0123456789' indexOf: (text at: at)) > 0]] whileTrue: [at := at + 1].
-    at = start ifTrue: [^self fail].
-    ^#number! !
+    start := position.
+    [self isAtEnd not and: [('+-.eE0123456789' indexOf: self peek) > 0]] whileTrue: [
+        position := position + 1].
+    position = start ifTrue: [^self fail].
+    ^#number.! !
 
 !JsonReader methodsFor: 'private'!
+isAtEnd
+
+    ^position > text size.!
+
 peek
-    ^at > text size ifTrue: [self fail] ifFalse: [text at: at]!
+    "Answer the next character without going past it."
+
+    ^self isAtEnd ifTrue: [self fail] ifFalse: [text at: position].!
 
 skipSpace
-    [at <= text size and: [(text at: at) value <= 32]] whileTrue: [at := at + 1]!
+
+    [self isAtEnd not and: [self peek value <= 32]] whileTrue: [position := position + 1].!
 
 skipIf: aCharacter
+    "Go past aCharacter if it is next, not counting space. Answer whether it was."
+
     self skipSpace.
     self peek = aCharacter ifFalse: [^false].
-    at := at + 1.
-    ^true!
+    position := position + 1.
+    ^true.!
 
 expect: aCharacter
-    (self skipIf: aCharacter) ifFalse: [self fail]!
+    "Go past aCharacter, which has to be next."
+
+    (self skipIf: aCharacter) ifFalse: [self fail].!
 
 word: aString means: anObject
-    (at + aString size - 1 <= text size and: [(text copyFrom: at to: at + aString size - 1) = aString])
-        ifFalse: [^self fail].
-    at := at + aString size.
-    ^anObject!
+    "Go past aString, which has to be next, and answer anObject."
+
+    | last |
+    last := position + aString size - 1.
+    (last <= text size and: [(text copyFrom: position to: last) = aString]) ifFalse: [^self fail].
+    position := last + 1.
+    ^anObject.!
 
 fail
-    ^Error signal: 'not JSON, at ' , at printString! !
+
+    ^Error signal: 'not JSON, at ' , position printString.! !

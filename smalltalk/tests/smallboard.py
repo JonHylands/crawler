@@ -30,12 +30,12 @@ class Board:
     def ms(s): return int(s.clock()*1000)%(1<<30)
     def position(s,a,b): s.parts[3].position(a); s.parts[4].position(b)
     def service(s):
-        for n,name in ((4,"Urc"),(1,"Pi")):
+        for n,name in ((4,"Urc"),(1,"Master")):
             u=s.u[n]
             if u.rx:
                 d=bytes(u.rx); u.rx.clear()
                 for i in range(0,len(d),700): s.vm.ask(f"Now := {s.ms()}. {name} write: {lit(d[i:i+700])}. 0")
-        for n,name in ((1,"Pi"),(4,"Urc")):
+        for n,name in ((1,"Master"),(4,"Urc")):
             r=ints(s.vm.ask(f"{name} read")); 
             if r: s.u[n].write(bytes(r))
     def control_cycle(s):

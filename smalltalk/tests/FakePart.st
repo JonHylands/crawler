@@ -5,29 +5,38 @@ Object subclass: #FakePart
 
 !FakePart methodsFor: 'setting'!
 value: anObject
-    value := anObject!
+
+    value := anObject.!
 
 age: anInteger
-    age := anInteger! !
+
+    age := anInteger.! !
 
 !FakePart methodsFor: 'as the others'!
 value
-    ^value!
+
+    ^value.!
 
 pulse: anInteger
-    value := anInteger!
+
+    value := anInteger.!
 
 width
-    ^value!
+
+    ^value.!
 
 centidegrees
-    ^value!
+
+    ^value.!
 
 age
-    ^age!
+
+    ^age.!
 
 distance
-    ^value!
+
+    ^value.!
 
 isWorking
-    ^age notNil and: [age < 250]! !
+
+    ^age notNil and: [age < 250].! !

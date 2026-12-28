@@ -22,7 +22,7 @@ def line(text):
 
 
 def packet(code, *parameters):
-    return f"Pi read. Pi write: (BioloidPacket id: 140 code: {code} parameters: #[{' '.join(map(str, parameters))}]) asByteArray. (BioloidPacket readFrom: Pi) parameters"
+    return f"Master read. Master write: (BioloidPacket id: 140 code: {code} parameters: #[{' '.join(map(str, parameters))}]) asByteArray. (BioloidPacket readFrom: Master) parameters"
 
 
 GO = '{"type":"MISSION-STATUS","paused":false}'
@@ -33,37 +33,37 @@ tests = [
     (cycle(120, 800, 2200), "(1000 2000)"),
     (cycle(140, 1600), "(1500 1500)"),
     # A mission
-    (line('{"type":"HELLO"}'), "0"),
-    (line('{"type":"MISSION-STARTED","cat":"x"}'), "1"),
+    (line('{"type":"HELLO"}'), "#idle"),
+    (line('{"type":"MISSION-STARTED","cat":"x"}'), "#paused"),
     (packet(3, 46, 40, 236) + ". " + cycle(160, 1600, 1400), "(1500 1500)"),
-    (line(GO), "2"),
+    (line(GO), "#go"),
     (packet(3, 46, 40, 236) + ". " + cycle(180, 1600, 1400), "(1400 1700)"),
     (cycle(400), "(1400 1700)"),
     (cycle(420), "(1500 1500)"),  # the command is 250 ms old
     (packet(2, 46, 2), "#[0 0]"),
     (packet(3, 70, 10) + ". " + packet(3, 46, 156, 100) + ". " + cycle(440), "(2000 1450)"),
     # Lines that end it, or do not
-    (line('{"type":"MISSION-STATUS","paused":null}'), "1"),
-    (line(GO), "2"),
-    (line('{"type":"MISSION-ENDED"'), "2"),
-    (line('{"type":"MISSION-ENDED"} x'), "2"),
-    (line('{"a":{"type":"MISSION-ENDED"}}'), "2"),
-    (line("[" * 390), "2"),
-    (line(GO.replace("}", ',"x":"' + "y" * 400 + '"}').replace("false", "true")), "2"),  # too long to be one
-    (line('{ "x" : [1, -2.5e3, {}, []], "s": "a\\"b", "type" : "MISSION-STATUS" }'), "1"),
-    (line(GO), "2"),
+    (line('{"type":"MISSION-STATUS","paused":null}'), "#paused"),
+    (line(GO), "#go"),
+    (line('{"type":"MISSION-ENDED"'), "#go"),
+    (line('{"type":"MISSION-ENDED"} x'), "#go"),
+    (line('{"a":{"type":"MISSION-ENDED"}}'), "#go"),
+    (line("[" * 390), "#go"),
+    (line(GO.replace("}", ',"x":"' + "y" * 400 + '"}').replace("false", "true")), "#go"),  # too long to be one
+    (line('{ "x" : [1, -2.5e3, {}, []], "s": "a\\"b", "type" : "MISSION-STATUS" }'), "#paused"),
+    (line(GO), "#go"),
     # The remote control falls silent; then it is there again, but has to say go
-    ("Now := 6439. " + packet(3, 46, 0, 0) + ". " + cycle(6439) + ". Robot mode", "0"),
-    ("Now := 6440. " + packet(3, 46, 0, 0) + ". " + cycle(6440) + ". Robot mode", "1"),
-    (line('{"type":"HELLO"}') + ". " + packet(3, 46, 0, 0) + ". " + cycle(6460) + ". Robot mode", "1"),
-    (line(GO) + ". " + packet(3, 46, 0, 0) + ". " + cycle(6480) + ". Robot mode", "0"),
+    ("Now := 6439. " + packet(3, 46, 0, 0) + ". " + cycle(6439) + ". Robot mode", "#autonomous"),
+    ("Now := 6440. " + packet(3, 46, 0, 0) + ". " + cycle(6440) + ". Robot mode", "#stopped"),
+    (line('{"type":"HELLO"}') + ". " + packet(3, 46, 0, 0) + ". " + cycle(6460) + ". Robot mode", "#stopped"),
+    (line(GO) + ". " + packet(3, 46, 0, 0) + ". " + cycle(6480) + ". Robot mode", "#autonomous"),
     # The clock begins again at 0
-    (packet(3, 46, 9, 0) + ". " + line('{"type":"HELLO"}') + ". Now := 1073741800. " + line(GO) + ". " + packet(3, 46, 9, 0) + ". " + cycle(30) + ". Robot mode", "0"),
-    # The mailbox. Even if it is full a pause is a pause
-    ("[Robot urc mailbox size > 0] whileTrue: [" + packet(2, 100, 241) + "]. " + line("ab") + ". " + packet(2, 100, 5), "#[3 97 98 10 0]"),
-    ("30 timesRepeat: [Urc write: (ByteArray new: 300); write: #[10]]. {Robot urc mailbox size. Robot urc mailbox dropped}", "(8127 3)"),
-    ("Urc write: ((ByteArray new: 60) at: 60 put: 10; yourself). {Robot urc mailbox size. Robot urc mailbox dropped}", "(8187 3)"),
-    (line('{"type":"MISSION-STATUS","paused":true}') + ". {Robot urc state. Robot urc mailbox dropped}", "(1 4)"),
+    (packet(3, 46, 9, 0) + ". " + line('{"type":"HELLO"}') + ". Now := 1073741800. " + line(GO) + ". " + packet(3, 46, 9, 0) + ". " + cycle(30) + ". Robot mode", "#autonomous"),
+    # The queue. Even if it is full a pause is a pause
+    ("[Robot urc forwarderQueue bytesWaiting > 0] whileTrue: [" + packet(2, 100, 241) + "]. " + line("ab") + ". " + packet(2, 100, 5), "#[3 97 98 10 0]"),
+    ("30 timesRepeat: [Urc write: (ByteArray new: 300); write: #[10]]. {Robot urc forwarderQueue bytesWaiting. Robot urc forwarderQueue linesDropped}", "(8127 3)"),
+    ("Urc write: ((ByteArray new: 60) at: 60 put: 10; yourself). {Robot urc forwarderQueue bytesWaiting. Robot urc forwarderQueue linesDropped}", "(8187 3)"),
+    (line('{"type":"MISSION-STATUS","paused":true}') + ". {Robot urc state. Robot urc forwarderQueue linesDropped}", "(#paused 4)"),
     ("Urc read. " + packet(3, 101, 104, 105, 10) + ". Urc read", "#[104 105 10]"),
     # A part that fails must not leave the motor running
     (line(GO) + ". " + packet(3, 46, 50, 0) + ". " + cycle(50), "(1500 1550)"),

@@ -1,211 +1,375 @@
-"What the STM32 of the robot Crawler does: 50 times a second it decides who drives, moves the
-servos, and puts what the sensors say into the table that the Pi reads.
+"What the STM32F405 of the robot Crawler does: 50 times a second it decides who drives, moves
+the servos, and puts what the sensors say into the control table that the bus master reads.
 
-mode is 2 (RC) if there is no mission: the receiver drives. It is 0 (autonomous) if the
-mission may go and the Pi's commands are fresh, and otherwise 1: stopped. If the URC is not
-heard any more, the mission is paused until the URC says go again.
+mode says who drives:
+    #remoteControl    There is no mission: the receiver drives.
+    #autonomous       The mission may go, and the bus master's command is fresh: it drives.
+    #stopped          Nobody does.
 
-The table is that of Crawler's control_table.py."!
+If the URC is not heard any more, the mission is paused until the URC says go again."!
 
 Object subclass: #Crawler
-    instanceVariableNames: 'device urc imu ranges encoder steeringInput throttleInput steeringServo throttleServo mode commanded sequence errors timers starter'!
+    instanceVariableNames: 'device urc imu ranges encoder steeringInput throttleInput steeringServo throttleServo mode steeringSignal throttleSignal isUrcAlive commandTime sequence errors timers starter'!
 
 !Crawler methodsFor: 'initialization'!
-pi: aUART urc: anotherUART
+initialize
+    "Begin without a mission."
+
+    mode := #remoteControl.
+    isUrcAlive := false.
+    sequence := 0.
+    errors := 0.
+    timers := #().!
+
+master: aUART urc: anotherUART
+    "Set the serial ports to the bus master and to the URC, and connect the two."
+
     urc := UrcLink on: anotherUART.
-    device := BioloidDevice on: aUART id: 140 size: 80.
-    mode := 2.
-    sequence := errors := 0.
-    timers := #().
-    self fillTable; connectMailbox.
-    device onWrite: [:address :count | self wrote: address to: address + count - 1]!
+    device := CrawlerDevice on: aUART.
+    device mode: mode.
+    self connectDevice.!
 
 imu: aBNO085
-    imu := aBNO085!
+
+    imu := aBNO085.!
 
 ranges: anArray
-    "In front, and then on the left, in the middle and on the right at the back"
-    ranges := anArray!
+    "Set the range sensors: the one in front, and then those at the back on the left, in the
+    middle and on the right."
+
+    ranges := anArray.!
 
 encoder: anEncoder
-    encoder := anEncoder!
 
-steeringInput: aPulseInput throttleInput: another
+    encoder := anEncoder.!
+
+steeringInput: aPulseInput throttleInput: anotherPulseInput
+    "Set the inputs for the two signals of the receiver."
+
     steeringInput := aPulseInput.
-    throttleInput := another!
+    throttleInput := anotherPulseInput.!
 
-steeringServo: aPWM throttleServo: another
+steeringServo: aPWM throttleServo: anotherPWM
+    "Set the outputs to the steering servo and the motor controller, and make both neutral."
+
     steeringServo := aPWM.
-    throttleServo := another.
-    self neutral!
+    throttleServo := anotherPWM.
+    self neutral.!
 
-fillTable
-    device shortAt: 0 put: 17165; at: 2 put: 2; at: 3 put: 140; at: 4 put: 1; at: 16 put: 2; at: 44 put: mode.
-    device at: 70 put: 100; at: 71 put: 25; at: 72 put: 6.
-    32 to: 38 by: 2 do: [:address | device shortAt: address put: 65535].
-    device allowWriting: 25 to: 25; allowWriting: 46 to: 47; allowWriting: 70 to: 73!
+connectDevice
+    "Say what happens when the bus master reads or writes the table."
 
-connectMailbox
-    device beforeRead: [device shortAt: 60 put: urc mailbox size].
-    device read: 100 with: [:count | count <= 241 ifTrue: [self mail: count]].
-    device write: 101 with: [:bytes | urc send: bytes. true]!
+    device
+        beforeRead: [device urcBytesWaiting: urc forwarderQueue bytesWaiting];
+        onCommand: [commandTime := Smalltalk milliseconds] onMissionState: [:state | urc state: state];
+        onReadFromUrc: [:count | self fetchFromUrc: count];
+        onWriteToUrc: [:bytes | urc send: bytes].! !
 
-mail: count
-    "Always as much as was asked for; the first byte tells how much of it counts."
-    | bytes |
-    bytes := ByteArray new: count.
-    bytes at: 1 put: (urc mailbox moveTo: bytes from: 2).
-    ^bytes! !
+!Crawler methodsFor: 'constants'!
+cycleTime
+    "How often everything is done, in milliseconds."
+
+    ^20.!
+
+neutralPulse
+    "The pulse for a stopped motor and for wheels that are straight, in microseconds."
+
+    ^1500.!
+
+rangePriority
+    "Reading the range sensors comes after the servos and the bus, which have 60."
+
+    ^55.!
+
+starterPriority
+    "Starting a sensor may take long, so everything else comes first, even the prompt."
+
+    ^45.! !
 
 !Crawler methodsFor: 'running'!
 start
-    "The sensors take their time to start, and have a lower priority: whatever happens to
-    them, the servos and the Pi do not wait."
+    "Start everything. The servos and the bus never wait for the sensors, whatever happens to
+    those, because the sensors have a lower priority."
+
     self stop.
     device start.
     urc start.
+
     timers := {
-        Timer every: 20 ms do: [self cycle].
-        (Timer every: 20 ms do: [ranges do: [:each | each update]]) priority: 55}.
+        Timer every: self cycleTime do: [self cycle].
+        (Timer every: self cycleTime do: [self updateRanges]) priority: self rangePriority}.
+
     starter := [[self startRanges. Smalltalk wait: 10 seconds] repeat] newProcess.
-    starter name: 'range start'; priority: 45; resume!
+    starter
+        name: 'range start';
+        priority: self starterPriority;
+        resume.!
 
 stop
+    "Stop everything, and leave the servos neutral."
+
     timers do: [:each | each stop].
     timers := #().
+
     starter isNil ifFalse: [starter terminate].
     starter := nil.
+
     urc stop.
     device stop.
-    self neutral!
+    self neutral.!
 
 startRanges
-    "Those that do not work, one after the other"
+    "Start the range sensors that do not work, one after the other. Those that still do not are
+    tried again the next time."
+
     ranges do: [:each |
-        each isWorking ifFalse: [[each start] on: DeviceError do: [:e | nil]]]! !
+        each isWorking ifFalse: [
+            [each start] on: DeviceError do: [:e | nil]]].!
+
+updateRanges
+
+    ranges do: [:each | each update].! !
 
 !Crawler methodsFor: 'control'!
 cycle
-    "An error must not leave the motor running."
+    "Do one round of the control loop. An error must not leave the motor running."
+
     [self control] on: Error do: [:e |
         self neutral.
         errors := errors + 1.
-        errors < 5 ifTrue: [Transcript show: 'Crawler: ' , e description; cr]]!
+        errors < 5 ifTrue: [Transcript show: 'Crawler: ' , e description; cr]].!
 
 control
-    | isAlive isFresh speed steering throttleIn steeringIn throttlePulse steeringPulse |
-    isAlive := urc isAlive: (device at: 72).
-    (isAlive not and: [urc state = 2]) ifTrue: [urc state: 1].
-    isFresh := self isCommandFresh.
-    mode := self modeIfAlive: isAlive fresh: isFresh.
-    speed := device signedAt: 46.
-    steering := device signedAt: 47.
-    "An old command must not come back to life later."
-    mode = 0 ifFalse: [device at: 46 put: 0; at: 47 put: 0].
-    throttleIn := throttleInput width.
-    steeringIn := steeringInput width.
-    throttlePulse := steeringPulse := 1500.
-    mode = 0 ifTrue: [
-        throttlePulse := self pulseFor: speed limit: (device at: 70).
-        steeringPulse := self pulseFor: steering limit: 100].
-    (mode = 2 and: [throttleIn notNil and: [steeringIn notNil]]) ifTrue: [
-        throttlePulse := throttleIn.
-        steeringPulse := steeringIn].
-    throttleServo pulse: ((throttlePulse max: 1000) min: 2000).
-    steeringServo pulse: ((steeringPulse max: 1000) min: 2000).
-    self tellMotion.
-    self tellRanges.
-    self tellFlagsIfAlive: isAlive fresh: isFresh receiver: (throttleIn notNil and: [steeringIn notNil]).
-    self tellState.
-    device shortAt: 48 put: (steeringIn isNil ifTrue: [0] ifFalse: [steeringIn]).
-    device shortAt: 50 put: (throttleIn isNil ifTrue: [0] ifFalse: [throttleIn]).
-    device shortAt: 64 put: steeringPulse; shortAt: 66 put: throttlePulse!
+    "Decide who drives, move the servos, and put everything into the table."
 
-modeIfAlive: isAlive fresh: isFresh
-    urc state = 0 ifTrue: [^2].
-    ^(urc state = 2 and: [isFresh and: [isAlive]]) ifTrue: [0] ifFalse: [1]!
+    self
+        checkUrc;
+        checkCommand;
+        chooseMode;
+        readReceiver;
+        moveServos.
 
-isCommandFresh
-    commanded isNil ifTrue: [^false].
-    (Smalltalk millisecondsSince: commanded) < ((device at: 71) * 10) ifTrue: [^true].
-    commanded := nil.
-    ^false!
+    self
+        reportMotion;
+        reportRanges;
+        reportFlags;
+        reportState.!
 
-pulseFor: percent limit: limit
-    | most |
-    most := limit min: 100.
-    ^1500 + (((percent min: most) max: 0 - most) * 5)!
+checkUrc
+    "If the URC is not heard any more, pause the mission until the URC says go again."
+
+    isUrcAlive := urc isAliveWithin: device linkTimeout.
+    (isUrcAlive not and: [urc mayGo]) ifTrue: [urc pause].!
+
+checkCommand
+    "Forget the time of the bus master's command if it is too old."
+
+    self isCommandFresh ifFalse: [^self].
+    (Smalltalk millisecondsSince: commandTime) < device commandTimeout ifFalse: [commandTime := nil].!
+
+chooseMode
+    "Decide who drives. An old command must not come back to life later, so it is cleared
+    whenever the bus master does not drive."
+
+    mode := #stopped.
+    urc hasMission ifFalse: [mode := #remoteControl].
+    (urc mayGo and: [self isCommandFresh]) ifTrue: [mode := #autonomous].
+
+    self isAutonomous ifFalse: [device clearCommand].!
+
+readReceiver
+    "Read both signals of the receiver. They are nil if there are none."
+
+    steeringSignal := steeringInput width.
+    throttleSignal := throttleInput width.!
+
+moveServos
+    "Let whoever drives move the servos. They are neutral if nobody does, or if the receiver
+    should and has no signal."
+
+    | steering throttle |
+    steering := self neutralPulse.
+    throttle := self neutralPulse.
+
+    self isAutonomous ifTrue: [
+        steering := self pulseFor: device steeringCommand limit: 100.
+        throttle := self pulseFor: device speedCommand limit: device speedLimit].
+
+    (self isRemoteControlled and: [self hasReceiverSignal]) ifTrue: [
+        steering := steeringSignal.
+        throttle := throttleSignal].
+
+    steeringServo pulse: (self safePulse: steering).
+    throttleServo pulse: (self safePulse: throttle).
+    device
+        steeringPulse: steering;
+        throttlePulse: throttle.!
 
 neutral
-    throttleServo isNil ifFalse: [throttleServo pulse: 1500].
-    steeringServo isNil ifFalse: [steeringServo pulse: 1500]!
+    "Stop the motor and put the wheels straight, as far as the servos are there yet."
 
-wrote: first to: last
-    "The Pi has changed the table."
-    (first <= 47 and: [last >= 46]) ifTrue: [commanded := Smalltalk milliseconds].
-    "The state of a URC that talks to the Pi and not to the ESP32"
-    (first <= 73 and: [last >= 73 and: [(device at: 73) <= 2]]) ifTrue: [urc state: (device at: 73)]! !
+    throttleServo isNil ifFalse: [throttleServo pulse: self neutralPulse].
+    steeringServo isNil ifFalse: [steeringServo pulse: self neutralPulse].!
 
-!Crawler methodsFor: 'table'!
-tellMotion
+pulseFor: percent limit: limit
+    "Answer the pulse for -100 to 100 percent, but for no more than limit either way. Each percent
+    is 5 microseconds away from neutral."
+
+    | most |
+    most := limit min: 100.
+    ^self neutralPulse + (((percent min: most) max: most negated) * 5).!
+
+safePulse: microseconds
+    "Answer the nearest pulse that a servo can take."
+
+    ^(microseconds max: 1000) min: 2000.! !
+
+!Crawler methodsFor: 'testing'!
+isAutonomous
+    "Does the bus master drive?"
+
+    ^mode == #autonomous.!
+
+isRemoteControlled
+    "Does the receiver drive?"
+
+    ^mode == #remoteControl.!
+
+isCommandFresh
+    "Is there a command from the bus master that is not too old? See checkCommand."
+
+    ^commandTime notNil.!
+
+hasReceiverSignal
+
+    ^steeringSignal notNil and: [throttleSignal notNil].!
+
+isImuFresh
+
+    ^imu age notNil and: [imu age < 100].!
+
+isFrontRangeFresh
+
+    | age |
+    age := self frontRange age.
+    ^age notNil and: [age < 200].!
+
+areBackRangesWorking
+
+    ^self backLeftRange isWorking
+        and: [self backCenterRange isWorking
+        and: [self backRightRange isWorking]].! !
+
+!Crawler methodsFor: 'reporting'!
+reportMotion
+    "Put the angles, if there are any, and the encoder into the table."
+
     | angles |
     angles := imu centidegrees.
     angles isNil ifFalse: [
-        device shortAt: 26 put: (angles at: 2); shortAt: 28 put: (angles at: 3); shortAt: 30 put: (angles at: 1)].
-    device longAt: 40 put: encoder value.
-    device at: 43 put: ((device at: 43) bitAnd: 127) "31 bits"!
+        device yaw: (angles at: 1) pitch: (angles at: 2) roll: (angles at: 3)].
+    device
+        imuAge: imu age;
+        encoder: encoder value.!
 
-tellRanges
-    ranges doWithIndex: [:each :i | | mm |
-        mm := each distance.
-        device shortAt: 30 + (i * 2) put: (mm isNil ifTrue: [65535] ifFalse: [mm])]!
+reportRanges
 
-tellFlagsIfAlive: isAlive fresh: isFresh receiver: hasReceiver
-    | flags |
-    flags := 0.
-    (imu age notNil and: [imu age < 100]) ifTrue: [flags := flags + 1].
-    ((ranges at: 1) age notNil and: [(ranges at: 1) age < 200]) ifTrue: [flags := flags + 2].
-    ((ranges at: 2) isWorking and: [(ranges at: 3) isWorking and: [(ranges at: 4) isWorking]]) ifTrue: [flags := flags + 4].
-    isAlive ifTrue: [flags := flags + 8].
-    isFresh ifTrue: [flags := flags + 16].
-    hasReceiver ifTrue: [flags := flags + 32].
-    urc hasSaidHello ifTrue: [flags := flags + 64].
-    device at: 58 put: flags!
+    device
+        frontRange: self frontRange distance;
+        backLeftRange: self backLeftRange distance;
+        backCenterRange: self backCenterRange distance;
+        backRightRange: self backRightRange distance;
+        frontRangeAge: self frontRange age.!
 
-tellState
+reportFlags
+    "Tell the bus master what works at the moment."
+
+    device
+        isImuFresh: self isImuFresh;
+        isFrontRangeFresh: self isFrontRangeFresh;
+        areBackRangesWorking: self areBackRangesWorking;
+        isUrcAlive: isUrcAlive;
+        isCommandFresh: self isCommandFresh;
+        hasReceiverSignal: self hasReceiverSignal;
+        hasUrcSaidHello: urc hasSaidHello.!
+
+reportState
+    "Put who drives into the table, with the time and a new sequence number."
+
     sequence := sequence + 1 bitAnd: 65535.
-    device at: 44 put: mode.
-    device longAt: 52 put: Smalltalk milliseconds.
-    device shortAt: 56 put: sequence; at: 59 put: urc state.
-    device at: 62 put: (self byteFor: imu age); at: 63 put: (self byteFor: (ranges at: 1) age)!
+    device
+        mode: mode;
+        steeringSignal: steeringSignal;
+        throttleSignal: throttleSignal;
+        missionState: urc state;
+        time: Smalltalk milliseconds;
+        sequence: sequence.! !
 
-byteFor: age
-    ^age isNil ifTrue: [255] ifFalse: [age min: 255]! !
+!Crawler methodsFor: 'forwarding'!
+fetchFromUrc: count
+    "Answer count bytes for the bus master. The first one says how many of the others are from
+    the URC."
+
+    | bytes |
+    bytes := ByteArray new: count.
+    bytes at: 1 put: (urc forwarderQueue fetchInto: bytes from: 2).
+    ^bytes.! !
 
 !Crawler methodsFor: 'accessing'!
 device
-    ^device!
+
+    ^device.!
 
 urc
-    ^urc!
+
+    ^urc.!
 
 ranges
-    ^ranges!
+
+    ^ranges.!
+
+frontRange
+
+    ^ranges at: 1.!
+
+backLeftRange
+
+    ^ranges at: 2.!
+
+backCenterRange
+
+    ^ranges at: 3.!
+
+backRightRange
+
+    ^ranges at: 4.!
 
 mode
-    ^mode!
+
+    ^mode.!
 
 errors
-    ^errors!
+    "Answer how many rounds of the control loop have failed."
 
+    ^errors.! !
+
+!Crawler methodsFor: 'printing'!
 show
-    "Twice a second, until Ctrl-C"
-    [Transcript show: (#('AUTONOMOUS' 'STOPPED' 'RC') at: mode + 1);
-        show: ' urc '; show: urc state printString;
+    "Show what goes on in the Transcript, twice a second, until Ctrl-C or Stop."
+
+    [self showOnce.
+    Smalltalk wait: 500 ms] repeat.!
+
+showOnce
+    "Show one line in the Transcript."
+
+    Transcript
+        show: mode;
+        show: ' mission '; show: urc state;
         show: ' yaw pitch roll '; show: imu centidegrees printString;
         show: ' mm '; show: (ranges collect: [:each | each distance]) printString;
         show: ' encoder '; show: encoder value printString;
         show: ' lines '; show: urc lines printString;
         show: ' packets '; show: device packets printString;
-        show: ' errors '; show: errors printString; cr.
-     Smalltalk wait: 500 ms] repeat! !
+        show: ' errors '; show: errors printString;
+        cr.! !

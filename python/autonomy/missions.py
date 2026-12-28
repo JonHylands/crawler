@@ -293,7 +293,40 @@ class OutAndBack(Mission):
         return super().on_condition(condition, reason, ctx)
 
 
-class DriveTest(Mission):
+class OneGoal(Mission):
+    """A mission that is a single goal, tried once: how that went is how the mission went."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.goal = None
+        self.result = None
+
+    def make_goal(self):
+        raise NotImplementedError
+
+    def next_goal(self, ctx):
+        super().next_goal(ctx)
+        if self.goal is not None:
+            return None
+        self.goal = self.make_goal()
+        return self.goal
+
+    def goal_finished(self, goal, result, ctx):
+        super().goal_finished(goal, result, ctx)
+        if goal is self.goal:
+            self.result = result
+
+    def on_condition(self, condition, reason, ctx):
+        # The goal has been abandoned (stuck, say), and goal_finished isn't told.
+        if self.goal is not None and self.result is None:
+            self.result = Result(FAILED, reason)
+        return super().on_condition(condition, reason, ctx)
+
+    def final_result(self, ctx):
+        return self.result or super().final_result(ctx)
+
+
+class DriveTest(OneGoal):
     """Drive straight a distance: for checking speed control, steering trim and the encoder."""
 
     kind = 'drive'
@@ -302,17 +335,12 @@ class DriveTest(Mission):
         super().__init__(*args, **kwargs)
         self.dist = dist
         self.speed = speed              # m/s; None: the robot's cruise speed
-        self.done = False
 
-    def next_goal(self, ctx):
-        super().next_goal(ctx)
-        if self.done:
-            return None
-        self.done = True
+    def make_goal(self):
         return GoDistance(self.dist, speed=self.speed)
 
 
-class TouchTest(Mission):
+class TouchTest(OneGoal):
     """Touch the cone it can see ahead, once, and back off (goals.TouchAhead). Needs no GPS."""
 
     kind = 'touch-ahead'
@@ -320,23 +348,9 @@ class TouchTest(Mission):
     def __init__(self, *args, max_range=4.0, **kwargs):
         super().__init__(*args, **kwargs)
         self.max_range = max_range
-        self.done = False
-        self.result = None
 
-    def next_goal(self, ctx):
-        super().next_goal(ctx)
-        if self.done:
-            return None
-        self.done = True
+    def make_goal(self):
         return TouchAhead(self.max_range)
-
-    def goal_finished(self, goal, result, ctx):
-        super().goal_finished(goal, result, ctx)
-        if isinstance(goal, TouchAhead):
-            self.result = result
-
-    def final_result(self, ctx):
-        return self.result or super().final_result(ctx)
 
 
 class ByHand(Mission):

@@ -6,10 +6,36 @@ mode says who drives:
     #autonomous       The mission may go, and the bus master's command is fresh: it drives.
     #stopped          Nobody does.
 
-If the URC is not heard any more, the mission is paused until the URC says go again."!
+If the URC is not heard any more, the mission is paused until the URC says go again.
+
+The parts of the robot:
+    device            The CrawlerDevice, with the control table that the bus master reads.
+    urc               The UrcLink to the remote control. It knows the state of the mission.
+    imu               The BNO085, for the angles.
+    ranges            An Array with four RangeSensors: front, back left, back center, back right.
+    encoder           The Encoder on the motor.
+    steeringInput     A PulseInput for the receiver's steering signal.
+    throttleInput     The same for its throttle signal.
+    steeringServo     The PWM output to the steering servo.
+    throttleServo     The PWM output to the motor controller.
+
+What it knows at the moment:
+    mode              Who drives, as above.
+    steeringSignal    The receiver's pulse for the steering in microseconds, or nil if there is none.
+    throttleSignal    The same for the throttle.
+    isUrcAlive        Whether the URC has been heard lately.
+    commandTime       When the bus master last wrote a command, in milliseconds of the clock, or nil
+                      if there is none or it is too old.
+    sequence          The number of this round of the control loop, from 0 to 65535. It tells the bus
+                      master that the table is new.
+    errorCount        How many rounds of the control loop have failed.
+
+What runs, all of it only between start and stop:
+    timers            An Array with two Timers: one for the control loop, one to read the ranges.
+    rangeStarter      The Process that starts range sensors which do not work, or nil."!
 
 Object subclass: #Crawler
-    instanceVariableNames: 'device urc imu ranges encoder steeringInput throttleInput steeringServo throttleServo mode steeringSignal throttleSignal isUrcAlive commandTime sequence errors timers starter'!
+    instanceVariableNames: 'device urc imu ranges encoder steeringInput throttleInput steeringServo throttleServo mode steeringSignal throttleSignal isUrcAlive commandTime sequence errorCount timers rangeStarter'!
 
 !Crawler methodsFor: 'initialization'!
 initialize
@@ -18,7 +44,7 @@ initialize
     mode := #remoteControl.
     isUrcAlive := false.
     sequence := 0.
-    errors := 0.
+    errorCount := 0.
     timers := #().!
 
 master: aUART urc: anotherUART
@@ -61,7 +87,7 @@ connectDevice
 
     device
         beforeRead: [device urcBytesWaiting: urc forwarderQueue bytesWaiting];
-        onCommand: [commandTime := Smalltalk milliseconds] onMissionState: [:state | urc state: state];
+        onCommand: [commandTime := Smalltalk milliseconds] onMissionState: [:state | urc missionState: state];
         onReadFromUrc: [:count | self fetchFromUrc: count];
         onWriteToUrc: [:bytes | urc send: bytes].! !
 
@@ -99,8 +125,8 @@ start
         Timer every: self cycleTime do: [self cycle].
         (Timer every: self cycleTime do: [self updateRanges]) priority: self rangePriority}.
 
-    starter := [[self startRanges. Smalltalk wait: 10 seconds] repeat] newProcess.
-    starter
+    rangeStarter := [[self startRanges. Smalltalk wait: 10 seconds] repeat] newProcess.
+    rangeStarter
         name: 'range start';
         priority: self starterPriority;
         resume.!
@@ -111,8 +137,8 @@ stop
     timers do: [:each | each stop].
     timers := #().
 
-    starter isNil ifFalse: [starter terminate].
-    starter := nil.
+    rangeStarter isNil ifFalse: [rangeStarter terminate].
+    rangeStarter := nil.
 
     urc stop.
     device stop.
@@ -132,12 +158,13 @@ updateRanges
 
 !Crawler methodsFor: 'control'!
 cycle
-    "Do one round of the control loop. An error must not leave the motor running."
+    "Do one round of the control loop. An error must not leave the motor running. Only the first few
+    are shown, because there can be 50 a second."
 
     [self control] on: Error do: [:e |
         self neutral.
-        errors := errors + 1.
-        errors < 5 ifTrue: [Transcript show: 'Crawler: ' , e description; cr]].!
+        errorCount := errorCount + 1.
+        errorCount < 5 ifTrue: [Transcript show: 'Crawler: ' , e description; cr]].!
 
 control
     "Decide who drives, move the servos, and put everything into the table."
@@ -245,10 +272,12 @@ hasReceiverSignal
     ^steeringSignal notNil and: [throttleSignal notNil].!
 
 isImuFresh
+    "Answer whether the angles are from the last 100 ms."
 
     ^imu age notNil and: [imu age < 100].!
 
 isFrontRangeFresh
+    "Answer whether the front sensor has measured in the last 200 ms."
 
     | age |
     age := self frontRange age.
@@ -301,7 +330,7 @@ reportState
         mode: mode;
         steeringSignal: steeringSignal;
         throttleSignal: throttleSignal;
-        missionState: urc state;
+        missionState: urc missionState;
         time: Smalltalk milliseconds;
         sequence: sequence.! !
 
@@ -348,10 +377,10 @@ mode
 
     ^mode.!
 
-errors
+errorCount
     "Answer how many rounds of the control loop have failed."
 
-    ^errors.! !
+    ^errorCount.! !
 
 !Crawler methodsFor: 'printing'!
 show
@@ -365,11 +394,11 @@ showOnce
 
     Transcript
         show: mode;
-        show: ' mission '; show: urc state;
+        show: ' mission '; show: urc missionState;
         show: ' yaw pitch roll '; show: imu centidegrees printString;
         show: ' mm '; show: (ranges collect: [:each | each distance]) printString;
         show: ' encoder '; show: encoder value printString;
-        show: ' lines '; show: urc lines printString;
-        show: ' packets '; show: device packets printString;
-        show: ' errors '; show: errors printString;
+        show: ' lines '; show: urc lineCount printString;
+        show: ' packets '; show: device packetCount printString;
+        show: ' errors '; show: errorCount printString;
         cr.! !

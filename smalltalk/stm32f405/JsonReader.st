@@ -1,6 +1,10 @@
 "Reads the members of a JSON object. Strings, true, false and null become what they are here,
 but escapes in strings stay as they are, and numbers, arrays and other objects are only
-checked. What is not JSON is an Error."!
+checked. What is not JSON is an Error.
+
+Instance variables:
+    text        The String to read.
+    position    Where the next character is."!
 
 Object subclass: #JsonReader
     instanceVariableNames: 'text position'!

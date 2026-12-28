@@ -18,7 +18,7 @@ def cycle(ms, steering="nil", throttle="nil", age="1"):
 
 
 def line(text):
-    return "Urc write: ((ByteArray new: {}) replaceFrom: 1 to: {} with: '{}' startingAt: 1; yourself). Urc write: #[10]. Robot urc state".format(len(text), len(text), text)
+    return "Urc write: ((ByteArray new: {}) replaceFrom: 1 to: {} with: '{}' startingAt: 1; yourself). Urc write: #[10]. Robot urc missionState".format(len(text), len(text), text)
 
 
 def packet(code, *parameters):
@@ -63,11 +63,11 @@ tests = [
     ("[Robot urc forwarderQueue bytesWaiting > 0] whileTrue: [" + packet(2, 100, 241) + "]. " + line("ab") + ". " + packet(2, 100, 5), "#[3 97 98 10 0]"),
     ("30 timesRepeat: [Urc write: (ByteArray new: 300); write: #[10]]. {Robot urc forwarderQueue bytesWaiting. Robot urc forwarderQueue linesDropped}", "(8127 3)"),
     ("Urc write: ((ByteArray new: 60) at: 60 put: 10; yourself). {Robot urc forwarderQueue bytesWaiting. Robot urc forwarderQueue linesDropped}", "(8187 3)"),
-    (line('{"type":"MISSION-STATUS","paused":true}') + ". {Robot urc state. Robot urc forwarderQueue linesDropped}", "(#paused 4)"),
+    (line('{"type":"MISSION-STATUS","paused":true}') + ". {Robot urc missionState. Robot urc forwarderQueue linesDropped}", "(#paused 4)"),
     ("Urc read. " + packet(3, 101, 104, 105, 10) + ". Urc read", "#[104 105 10]"),
     # A part that fails must not leave the motor running
     (line(GO) + ". " + packet(3, 46, 50, 0) + ". " + cycle(50), "(1500 1550)"),
-    ("(Parts at: 6) value: 3. " + packet(3, 46, 50, 0) + ". Robot cycle. {(Parts at: 1) value. (Parts at: 2) value. Robot errors}",
+    ("(Parts at: 6) value: 3. " + packet(3, 46, 50, 0) + ". Robot cycle. {(Parts at: 1) value. (Parts at: 2) value. Robot errorCount}",
      "Crawler: SmallInteger>>#at:: not indexable\n(1500 1500 1)"),
     (cycle(70), "(1500 1550)"),
     # Three sensors at the back

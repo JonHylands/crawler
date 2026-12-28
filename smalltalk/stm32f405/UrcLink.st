@@ -5,10 +5,21 @@ All lines go into a queue, from which the bus master fetches them. On the way, t
 decide whether the robot may move are read here, so that stopping never depends on the bus
 master.
 
-state is that of the mission: #idle if there is none, #paused, or #go."!
+Instance variables:
+    uart               The UART to the ESP32.
+    forwarderQueue     The ForwarderQueue with the lines for the bus master.
+    partialLine        A String, the line that is coming in, as much of it as there is room for.
+    partialLineSize    How long that line is so far. This is more than the size of partialLine if
+                       it is too long to be read here.
+    lineCount          How many lines have come.
+    missionState       #idle if there is no mission, #paused, or #go.
+    lastHeard          When the last line ended, in milliseconds of the clock, or nil if none has.
+    hasSaidHello       Whether the URC has ever sent HELLO. Only then is it expected to go on
+                       sending.
+    process            The Process that reads from uart, or nil while this is stopped."!
 
 Object subclass: #UrcLink
-    instanceVariableNames: 'uart forwarderQueue line lineSize lines state lastHeard hasSaidHello process'!
+    instanceVariableNames: 'uart forwarderQueue partialLine partialLineSize lineCount missionState lastHeard hasSaidHello process'!
 
 !UrcLink class methodsFor: 'instance creation'!
 on: aUART
@@ -21,10 +32,10 @@ initialize: aUART
 
     uart := aUART.
     forwarderQueue := ForwarderQueue capacity: self queueCapacity.
-    line := String new: self longestLine.
-    lineSize := 0.
-    lines := 0.
-    state := #idle.
+    partialLine := String new: self longestLine.
+    partialLineSize := 0.
+    lineCount := 0.
+    missionState := #idle.
     hasSaidHello := false.! !
 
 !UrcLink methodsFor: 'constants'!
@@ -60,34 +71,35 @@ forwarderQueue
 
     ^forwarderQueue.!
 
-lines
+lineCount
     "Answer how many lines have come."
 
-    ^lines.!
+    ^lineCount.!
 
-state
+missionState
+    "Answer #idle if there is no mission, #paused, or #go."
 
-    ^state.!
+    ^missionState.!
 
-state: aSymbol
+missionState: aSymbol
 
-    state := aSymbol.!
+    missionState := aSymbol.!
 
 pause
     "Stop the mission until the URC says go again."
 
-    state := #paused.! !
+    missionState := #paused.! !
 
 !UrcLink methodsFor: 'testing'!
 hasMission
     "Is there a mission, paused or not?"
 
-    ^state ~~ #idle.!
+    ^missionState ~~ #idle.!
 
 mayGo
     "Is there a mission that is not paused?"
 
-    ^state == #go.!
+    ^missionState == #go.!
 
 hasSaidHello
 
@@ -115,37 +127,41 @@ receive: bytes
     start := 1.
     [(end := bytes indexOf: 10 from: start) > 0] whileTrue: [
         self add: bytes from: start to: end - 1.
-        lineSize > 0 ifTrue: [self endLine].
+        partialLineSize > 0 ifTrue: [self endLine].
         start := end + 1].
     self add: bytes from: start to: bytes size.!
 
 add: bytes from: start to: stop
     "Add part of a line to the queue, and as much of it as there is room for to the line that is
-    read here. lineSize counts all of it, to show if it is too long."
+    read here. partialLineSize counts all of it, to show if it is too long."
 
     | count room |
     count := stop - start + 1.
     count < 1 ifTrue: [^self].
 
-    room := count min: line size - lineSize.
+    room := count min: partialLine size - partialLineSize.
     room > 0 ifTrue: [
-        line replaceFrom: lineSize + 1 to: lineSize + room with: bytes startingAt: start].
-    lineSize := lineSize + count.
+        partialLine
+            replaceFrom: partialLineSize + 1
+            to: partialLineSize + room
+            with: bytes
+            startingAt: start].
+    partialLineSize := partialLineSize + count.
     forwarderQueue add: bytes from: start to: stop.!
 
 endLine
     "Read a complete line, even if there is no room for it in the queue."
 
-    lines := lines + 1.
+    lineCount := lineCount + 1.
     lastHeard := Smalltalk milliseconds.
-    lineSize <= line size ifTrue: [self readLine].
-    lineSize := 0.
+    partialLineSize <= partialLine size ifTrue: [self readLine].
+    partialLineSize := 0.
     forwarderQueue endLine.!
 
 readLine
     "Do what the line says. What is not JSON is ignored."
 
-    [self readMessage: (JsonReader membersOf: (line copyFrom: 1 to: lineSize))]
+    [self readMessage: (JsonReader membersOf: (partialLine copyFrom: 1 to: partialLineSize))]
         on: Error
         do: [:e | nil].!
 
@@ -161,6 +177,7 @@ readMessage: members
         (members at: i) = 'paused' ifTrue: [paused := members at: i + 1]].
 
     type = 'HELLO' ifTrue: [hasSaidHello := true].
-    type = 'MISSION-STARTED' ifTrue: [state := #paused].
-    type = 'MISSION-STATUS' ifTrue: [state := paused == false ifTrue: [#go] ifFalse: [#paused]].
-    (type = 'MISSION-ENDED' or: [type = 'SHUTDOWN']) ifTrue: [state := #idle].! !
+    type = 'MISSION-STARTED' ifTrue: [missionState := #paused].
+    type = 'MISSION-STATUS' ifTrue: [
+        missionState := paused == false ifTrue: [#go] ifFalse: [#paused]].
+    (type = 'MISSION-ENDED' or: [type = 'SHUTDOWN']) ifTrue: [missionState := #idle].! !

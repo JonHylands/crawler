@@ -19,7 +19,7 @@ class Brain:
         self.profile = profile
         self.estimator = PoseEstimator(frame=mission.frame, start=start, start_heading=mission.start_heading)
         self.world = WorldModel()
-        self.monitors = list(monitors) if monitors is not None else default_monitors()
+        self.monitors = list(monitors) if monitors is not None else default_monitors(profile.battery_low)
         self.engine = GoalEngine(mission, profile, self.monitors)
         self.arbiter = Arbiter(layers if layers is not None else default_layers(mission.geofence))
         self.last_t = None

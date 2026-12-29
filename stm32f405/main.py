@@ -42,9 +42,9 @@ RADIO_MOTOR_CHANNEL = 4
 
 # ADC for electronics battery
 BATTERY_VOLTAGE_PIN = 'A5'
-# Volts at the battery per volt at the pin. Unknown until the divider is measured: while
-# None, the voltage isn't read and the table says 0.
-BATTERY_DIVIDER = None
+# Volts at the battery per volt at the pin: R1 (10K) over R2 (5K) on the main board, after the main
+# switch. From the board's design: check it against a meter. None: it isn't read, and the table says 0.
+BATTERY_DIVIDER = 3.0
 
 # PWM Out for steering and motor control
 STEERING_SERVO_PIN = 'A6'

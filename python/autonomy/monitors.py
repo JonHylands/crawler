@@ -5,6 +5,7 @@ current goal expects (stopped against a cone during a touch isn't stuck); keep t
 apart (reflexes react within a tick, monitors to situations over seconds).
 """
 
+from .battery import Below
 from .engine import Monitor
 from .goals import GetUnstuck
 from .progress import Progress
@@ -119,18 +120,23 @@ class MissionClockMonitor(Monitor):
 
 
 class BatteryMonitor(Monitor):
+    """Tells the mission, once, that the battery is low, so it can finish up. (Warning a person, and
+    shutting down, happen without a mission too: battery.py.)"""
+
     name = 'battery'
+    HOLD_S = 10.0             # low for this long: not a dip, or one bad reading
 
     def __init__(self, low_volts):
-        self.low_volts = low_volts
+        self.low = Below(low_volts, self.HOLD_S)
         self.signalled = False
 
     def reset(self):
+        self.low.since = None
         self.signalled = False
 
     def check(self, ctx):
         v = ctx.snapshot.sensors.voltage
-        if v and v < self.low_volts and not self.signalled:
+        if self.low.update(ctx.now, v) and not self.signalled:
             self.signalled = True
             ctx.engine.signal('battery_low', 'battery {:.1f} V'.format(v))
 

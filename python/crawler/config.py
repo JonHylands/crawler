@@ -39,6 +39,10 @@ PROFILE = RobotProfile(
     # Cautious, to be raised by testing: the chassis alone climbs 60 and sidehills at 45 (Jon).
     max_climb=30.0,
     max_lean=20.0,
+    # The electronics' pack, a 2S LiPo (8.4 V full): 3.5 and 3.3 V a cell, with the Pi and OAK-D drawing on it.
+    battery_low=7.0,
+    battery_critical=6.6,
+    idle_reminder=1200.0,
 )
 
 

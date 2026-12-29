@@ -870,6 +870,7 @@ class SimCrawler:
         self.encoder = SimEncoder(p, config.counts_per_metre, config.encoder_sign)
         self.range_sensors = front, back
         self.board_on_at = None                   # when it gets its power back (None: it's on)
+        self.battery_volts = 7.4                  # the electronics' pack: a test may run it down
         self.start_board(self.clock)
         self.serial = FirmwareSerial(self.firmware.uart(1), self.board)
         frame = LocalFrame(*SIM_ORIGIN)
@@ -881,6 +882,7 @@ class SimCrawler:
         self.platform = CrawlerPlatform(self.stm32, self.gps, self.camera, web=web, config=config, clock=self.clock)
         self.urc = urc_script(self.firmware.uart(4), self.clock) if urc_script else None
         self.next_board = 0.0
+        self.next_battery = 0.0
         self.path = []
         self.platform.sim_log = SimLog(self)
 
@@ -892,7 +894,8 @@ class SimCrawler:
         front, back = self.range_sensors
         self.board = fw.module('crawler_board').CrawlerBoard(
             urc, device, self.encoder, self.rc_steering, self.rc_throttle,
-            self.steering_servo, self.motor_servo, self.imu, front, back, read_battery=lambda: 74)
+            self.steering_servo, self.motor_servo, self.imu, front, back,
+            read_battery=lambda: int(self.battery_volts * 10 + 0.5))
 
     def cut_power(self, seconds, imu=True):
         """The electronics lose power for this long (imu=False: only the STM32 resets)."""
@@ -923,6 +926,9 @@ class SimCrawler:
             self.next_board += self.BOARD_DT
             if self.board is not None:
                 self.board.control_cycle()
+        if self.board is not None and self.clock() >= self.next_battery:
+            self.next_battery = self.clock() + 1.0      # (as the firmware's run() does)
+            self.board.voltage_dv = self.board.read_battery()
         if self.urc is not None:
             self.urc.update()
         if self.board is not None:

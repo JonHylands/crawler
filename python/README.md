@@ -102,6 +102,27 @@ A web URC's packets never pass through the STM32, so the Pi writes its mission s
 `URC_EVENT` register instead. The rules are in `stm32f405/safety.py`, and
 `tests/test_firmware.py` checks them against the real firmware.
 
+## The battery
+
+The controller watches the electronics battery all the time, mission or not (`autonomy/battery.py`);
+the levels are `battery_low` and `battery_critical` in the robot's profile (`crawler/config.py`).
+
+- Low (7.0 V for 10 s): it logs it and tells the phone, again every 10 minutes. RoboMagellan skips the
+  bonuses, Out and back comes home, and other missions end. Record RC carries on.
+- Critical (6.6 V for 30 s): it ends the mission, tells the phone and shuts the Pi down. The board, the
+  USB hub and the halted Pi still draw a little: **turn off the main switch**.
+
+- Idle for 20 minutes (`idle_reminder`): it tells the phone it's still on, and again every 20. Idle
+  means no mission running (finished, paused and Record RC ones don't count), no URC in use, and the
+  wheels not turning.
+
+With no mission, a linked URC shows the volts, and the text log gets them every 10 minutes.
+
+For notifications, put an ntfy topic's address (`https://<server>/<topic>`) in
+`~/.config/robot-notify-url` on the Pi, subscribe to it in the phone's ntfy app, and try it with
+`python3 -m autonomy.notify "Hello"`. Without the file there are none. Anyone who knows the address
+can read them, so keep it out of git (`autonomy/notify.py`).
+
 ## Recording RC driving
 
 **Record RC** (under Tests) logs a person driving with the RC transmitter: the throttle and steering

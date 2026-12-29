@@ -138,8 +138,10 @@ def run_robot(args, catalog):
         web = URCWebServer('CRAWLER', lambda p: None, web_dir=args.web_dir, port=args.web_port, video_dir=videos)
         web.start()
     platform = CrawlerPlatform(board, gps, perception, web=web)
+    from autonomy.notify import Notifier
+    notifier = Notifier.from_file()
     controller = Controller(platform, catalog, log_dir=args.log_dir, check_packets=False,
-                            live=start_live(args, '0.0.0.0'))
+                            live=start_live(args, '0.0.0.0'), notifier=notifier)
     if web is not None:
         from autonomy.phoneclock import SET_COMMAND, PhoneClock
         web.on_clock = PhoneClock(SET_COMMAND, busy=lambda: controller.brain is not None).offer
@@ -157,6 +159,7 @@ def run_robot(args, catalog):
     finally:
         platform.close()
         if controller.shutdown_requested:
+            notifier.wait(8.0)
             os.system('sudo shutdown -h now')
 
 

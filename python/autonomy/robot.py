@@ -44,6 +44,9 @@ class RobotProfile:
     max_climb: Optional[float] = None       # degrees nose up or down it may drive (None: nothing watches the tilt)
     max_lean: Optional[float] = None        # degrees it may lean sideways
     top_speed: Optional[float] = None       # m/s flat out: the speed lane's scale when a person drives
+    battery_low: Optional[float] = None     # V: warn, and missions finish up (None: nothing watches it)
+    battery_critical: Optional[float] = None    # V: shut the computer down, before the pack is harmed
+    idle_reminder: Optional[float] = None   # s left on with nothing happening: remind its owner (None: never)
     telemetry_units: float = 1.0      # pos in telemetry: metres times this
 
 

@@ -93,7 +93,7 @@ class Mission:
         self.log.append({'t': round(ctx.now, 2), 'objective': obj.name, 'result': str(result)})
 
     def on_condition(self, condition, reason, ctx):
-        if condition == 'time_up':
+        if condition in ('time_up', 'battery_low'):
             self.ended_reason = reason
             return 'end'
         return None
@@ -287,8 +287,8 @@ class OutAndBack(Mission):
         return None
 
     def on_condition(self, condition, reason, ctx):
-        if condition == 'battery_low' and self.stage in ('out', 'dwell'):
-            self.stage = 'home'
+        if condition == 'battery_low':
+            self.stage = 'home'         # (on the way home already: the goal was dropped, so set off again)
             return None
         return super().on_condition(condition, reason, ctx)
 

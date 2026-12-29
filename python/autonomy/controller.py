@@ -17,10 +17,12 @@ import time
 from . import cyclelog
 from . import log as text_log
 from . import runinfo
+from .battery import CRITICAL, LOW, BatteryWatch, IdleWatch
 from .brain import Brain
 from .control import URCControl
 from .engine import Intent
 from .log import log
+from .notify import Notifier
 from . import urc_protocol
 
 
@@ -64,9 +66,11 @@ class Controller:
     # reach the board: this is the only link check a phone gets. The pause holds until the URC
     # says go again.
     LINK_S = 6.0
+    IDLE_VOLTS_S = 2.0            # with no mission, tell the URC the battery's volts this often...
+    VOLTS_LOG_S = 600.0           # ...and the text log this often, so a pack running down leaves a record
 
     def __init__(self, platform, catalog, clock=time.monotonic, log_dir=None, layers=None,
-                 monitors=None, check_packets=False, sleep=time.sleep, live=None):
+                 monitors=None, check_packets=False, sleep=time.sleep, live=None, notifier=None):
         self.platform = platform
         self.profile = platform.profile
         self.catalog = catalog
@@ -98,6 +102,11 @@ class Controller:
         self.shutdown_requested = False
         self.packet_problems = []
         self.ticks = 0
+        self.battery = BatteryWatch(self.profile.battery_low, self.profile.battery_critical)
+        self.idle = IdleWatch(self.profile.idle_reminder)
+        self.notifier = notifier or Notifier()     # the owner's phone (none: says nothing)
+        self.next_idle_volts = 0.0
+        self.next_volts_log = 0.0
         self.was_running = False          # on the last tick: whether this one is setting off
 
     # -- the URC --
@@ -168,9 +177,58 @@ class Controller:
         elif kind == 'SENSORS-START' and self.brain is not None:
             self.send({'type': 'busy', 'mission': self.mission_name or ''})
         elif kind == 'SHUTDOWN':
-            self.end_mission('shutdown')
-            self.shutdown_requested = True
-            self.send({'type': 'shutdown', 's': 20})
+            self.shut_down('shutdown')
+
+    def shut_down(self, reason):
+        """End the mission and stop the loop; the robot's program then halts its computer."""
+        self.end_mission(reason)
+        self.shutdown_requested = True
+        self.send({'type': 'shutdown', 's': 20})
+
+    # -- the battery --
+
+    def check_idle(self, now, sensors):
+        """Every tick: has it been forgotten? A mission that has finished, or is paused, may stay open
+        long after everyone has gone in, and so may a by-hand one, so those don't count as busy. A
+        URC in use does, and so does anything that turns the wheels."""
+        running = (self.brain is not None and not self.paused and not self.brain.finished
+                   and not self.brain.mission.by_hand)
+        idle = self.idle.update(now, running or self.control.controller_present(), sensors.odometer)
+        if idle is None:
+            return
+        text = 'Still on, and idle for {:.0f} minutes'.format(idle / 60.0)
+        if sensors.voltage:
+            text += ': {:.1f} V'.format(sensors.voltage)
+        log(text, 'Battery')
+        self.notifier.send(self.profile.name.capitalize(), text)
+
+    def check_battery(self, now, volts):
+        """Every tick, mission or not (battery.py)."""
+        if not volts:
+            return
+        state = self.battery.update(now, volts)
+        name = self.profile.name.capitalize()
+        if state == LOW:
+            text = 'Battery low: {:.1f} V'.format(volts)
+            log(text, 'Battery')
+            self.notifier.send(name, text + '. Switch it off, or charge it.')
+        elif state == CRITICAL:
+            text = 'Battery nearly flat: {:.1f} V'.format(volts)
+            log(text + ', shutting down', 'Battery')
+            self.notifier.send(name, text + '. Shutting down. Turn off its main switch: it still draws a little.', urgent=True)
+            if self.brain is not None and not self.brain.mission.by_hand:
+                self.platform.hold()          # (driven by hand, the person keeps their remote)
+            self.shut_down('battery nearly flat')
+            return
+        if self.brain is not None:
+            return                        # (a mission's telemetry and log have the volts)
+        if now >= self.next_volts_log:
+            self.next_volts_log = now + self.VOLTS_LOG_S
+            log('{:.1f} V'.format(volts), 'Battery')
+        if now >= self.next_idle_volts and self.control.controller_present():
+            # Not telemetry: to a URC that means a mission is running.
+            self.next_idle_volts = now + self.IDLE_VOLTS_S
+            self.send({'type': 'sensors', 'rv': round(volts, 1)})
 
     # -- missions --
 
@@ -273,6 +331,8 @@ class Controller:
                 self.handle_packet(packet)
         self.check_link(now)
         self.check_platform()
+        self.check_battery(now, sensors.voltage)
+        self.check_idle(now, sensors)
         if self.brain is None:
             self.platform.command(Intent.stop('no mission'), sensors)
             return None

@@ -117,7 +117,7 @@ def test_web_urc_drives_a_mission():
     catalog = make_catalog()
     sim, controller = simulation.run_sim(lambda p, clock: Controller(p, catalog, clock=clock, check_packets=True),
                                          world='open', mission='Drive 5 m', seconds=20, web=web, on_tick=on_tick)
-    types = [p.get('type') for p in web.sent if 'type' in p]
+    types = [p.get('type') for p in web.sent if p.get('type') not in (None, 'sensors')]     # (sensors: the battery)
     assert types[:3] == ['control', 'categories', 'missions']      # every packet got through, not just the first
     assert controller.finished_result is not None and controller.finished_result.ok
     assert all(p.get('to') == 'web-test' for p in web.sent if 'type' not in p)

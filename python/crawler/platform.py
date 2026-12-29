@@ -67,6 +67,7 @@ class CrawlerPlatform(Platform):
         self.bus_failures = 0
         self.last_heard = clock()         # when the STM32 last answered
         self.missing = {}                 # sensor flag -> when the STM32 first said it had no readings from it
+        self.battery_fault = False        # the battery's reading makes no sense (logged once)
         self.board_event = None           # a mission state the STM32 hasn't been told yet
         self.sim_log = None               # the simulator's truth, for the cycle log (sim.py sets it)
         if web is not None:
@@ -116,7 +117,17 @@ class CrawlerPlatform(Platform):
         fix = self.gps.poll() if self.gps is not None else None
         yaw = self.heading(state.yaw) if state.flag(ct.FLAG_IMU_OK) else None
         return Sensors(t, mode, yaw, pitch, roll, self.odometer, self.speed,
-                       ranges + sectors, detections, fix, state.voltage or None, self.steering(state))
+                       ranges + sectors, detections, fix, self.battery(state.voltage), self.steering(state))
+
+    def battery(self, volts):
+        """The electronics battery's volts, or None if it isn't measured or can't be right."""
+        if not self.c.battery_sensed:
+            return None
+        fault = 0 < volts < self.c.battery_min
+        if fault and not self.battery_fault:
+            log('The battery reads {:.1f} V, which can\'t be right: ignored'.format(volts), 'Crawler')
+        self.battery_fault = fault
+        return volts if volts and not fault else None
 
     def check_sensors(self, state, now):
         for flag in (ct.FLAG_IMU_OK, ct.FLAG_FRONT_RANGE_OK):

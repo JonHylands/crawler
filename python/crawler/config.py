@@ -118,6 +118,12 @@ class CrawlerConfig:
     # At USB 3 speed its radio noise stops the Pi joining any 2.4 GHz WiFi (2026-12-28: 0 of 6 tries with it
     # on, 2 of 2 with it off). USB 2 carries the video, depth and cones just as fast, about 15 ms later.
     camera_usb2: bool = True
+    # Whether the main board has the battery's divider, R1 (10K) and R2 (5K). Not fitted yet (2026-12-29): the
+    # STM32's pin floats, and what it reads is noise. Set this to True once they are.
+    battery_sensed: bool = False
+    # The electronics battery read lower than this is a fault in the reading, not a flat pack: the Pi
+    # couldn't be running on it (it read 1.3 V when first tried, 2026-12-29).
+    battery_min: float = 4.0
     camera_record: bool = True          # the camera can record video and depth (Record RC does)
     obstacle_step: float = 0.10         # m: a ledge this high is in the way (the chassis can climb more)
     obstacle_slope: float = 33.0        # degrees: ground steeper than this is too. Over max_climb, so noise

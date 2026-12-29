@@ -79,7 +79,8 @@ The whole firmware also runs in CPython against fake hardware (`python/crawler/f
 
 - **Pins and timers** in `main.py` are carried over from the old firmware. Check each one
   with the `*_test.py` scripts: `servo_test`, `servo_decoder_test`, `imu_test`, `laser_test`.
-- **`BATTERY_DIVIDER`** in `main.py` is 3.0, from the main board's resistors (10K over 5K). Compare
+- **`BATTERY_DIVIDER`** in `main.py` is 3.0, from the main board's resistors (R1 10K, R2 5K).
+  They aren't fitted yet: once they are, set `battery_sensed` in `python/crawler/config.py`. Compare
   the volts the Pi reports with a meter on the electronics battery, and correct it if they differ.
 - **RC.** In RC mode the throttle and steering pass straight through. With no RC signal for
   100 ms, the outputs go neutral.

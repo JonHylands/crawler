@@ -30,6 +30,7 @@ it has lugs underneath, and stands on grass or dirt). Its base is turned at rand
 """
 
 import json
+import dataclasses
 import math
 import os
 import random
@@ -851,6 +852,7 @@ class SimCrawler:
 
     def __init__(self, world='park', seed=1, config=CONFIG, web=None, urc_script=None, echo_firmware=False,
                  camera_fov=40.0):
+        config = dataclasses.replace(config, battery_sensed=True)     # (the sim's board has its divider)
         self.world = load_world(world)
         self.rng = random.Random(seed)
         self.clock = SimClock(0.0)

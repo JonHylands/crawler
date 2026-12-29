@@ -116,6 +116,9 @@ the levels are `battery_low` and `battery_critical` in the robot's profile (`cra
   means no mission running (finished, paused and Record RC ones don't count), no URC in use, and the
   wheels not turning.
 
+The volts need R1 and R2 on the main board, not fitted yet: until `battery_sensed` in
+`crawler/config.py` is set, only the idle reminder works.
+
 With no mission, a linked URC shows the volts, and the text log gets them every 10 minutes.
 
 For notifications, put an ntfy topic's address (`https://<server>/<topic>`) in

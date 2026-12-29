@@ -237,3 +237,19 @@ def test_a_urc_in_use_isnt_nagged():
             sim.platform.web_packets.put({'type': 'HELLO', 'urc': 'web-abc'})
         controller.tick()
     assert phone.told == []
+
+
+def test_an_impossible_reading_never_shuts_it_down():
+    phone = Phone()
+    sim, controller, sent, lines = idle(1.3, 60, phone)       # what the real board read when first tried
+    assert not controller.shutdown_requested and phone.told == [] and sent == []
+    assert [m for o, m in lines if 'battery reads' in m] == ['The battery reads 1.3 V, which can\'t be right: ignored']
+
+
+def test_without_its_divider_the_battery_isnt_read():
+    import dataclasses
+    sim = simulation.SimCrawler('open', 1)
+    sim.platform.c = dataclasses.replace(sim.platform.c, battery_sensed=False)
+    sim.battery_volts = 6.0                                   # noise, but it could pass for a flat pack
+    sim.advance(3)
+    assert sim.platform.read().voltage is None
